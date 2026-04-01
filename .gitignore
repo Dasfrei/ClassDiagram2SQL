@@ -1,0 +1,13 @@
+# Cache do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Pastas de ambiente virtual (se usares)
+venv/
+.venv/
+
+# Ficheiros de log e temporários
+*.log
+uploads/
