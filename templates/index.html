@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Signavio to SQL Transpiler</title>
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --surface: #F9FAFB;
+            --text: #1F2937;
+            --border: #E5E7EB;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--surface);
+            color: var(--text);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            color: var(--primary);
+            margin-bottom: 0.5rem;
+        }
+        p {
+            color: #6B7280;
+            margin-bottom: 2rem;
+        }
+        .container {
+            display: flex;
+            gap: 2rem;
+            width: 100%;
+            max-width: 1200px;
+        }
+        /* Zona de Upload */
+        .upload-section {
+            flex: 1;
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 2px dashed var(--border);
+            text-align: center;
+        }
+        .upload-section.dragover {
+            border-color: var(--primary);
+            background-color: #EEF2FF;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .btn {
+            background-color: var(--primary);
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            border: none;
+            transition: background 0.2s;
+        }
+        .btn:hover {
+            background-color: #4338CA;
+        }
+        /* Zona de Código */
+        .code-section {
+            flex: 2;
+            background: #1E1E1E;
+            border-radius: 12px;
+            padding: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            position: relative;
+        }
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        code {
+            font-family: 'Courier New', Courier, monospace;
+            color: #D4D4D4;
+            font-size: 14px;
+        }
+        .copy-btn {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: #333;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .copy-btn:hover {
+            background: #444;
+        }
+        .error-msg {
+            color: #EF4444;
+            font-weight: bold;
+            margin-top: 1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Signavio to SQL</h1>
+    <p>Transpilador automático de modelos UML para DDL Relacional (V3)</p>
+
+    <div class="container">
+        <!-- Zona de Drag and Drop -->
+        <div class="upload-section" id="drop-zone">
+            <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="color: #9CA3AF; margin-bottom: 1rem;">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+            </svg>
+            <h3 style="margin-top: 0;">Arraste o ficheiro XML</h3>
+            <p style="font-size: 14px; color: #9CA3AF;">ou</p>
+            <label for="file-upload" class="btn">Procurar Ficheiro</label>
+            <input id="file-upload" type="file" accept=".xml" />
+            <div id="error-box" class="error-msg"></div>
+        </div>
+
+        <!-- Zona de Resultado -->
+        <div class="code-section">
+            <button class="copy-btn" id="copy-btn" onclick="copyCode()">Copiar SQL</button>
+            <pre><code id="sql-output">-- O SQL gerado aparecerá aqui...</code></pre>
+        </div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-upload');
+        const sqlOutput = document.getElementById('sql-output');
+        const errorBox = document.getElementById('error-box');
+
+        // Handlers para o visual de Drag and Drop
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                processFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                processFile(e.target.files[0]);
+            }
+        });
+
+        function processFile(file) {
+            errorBox.innerText = '';
+            sqlOutput.innerText = '-- A processar...';
+
+            if (!file.name.endsWith('.xml')) {
+                errorBox.innerText = 'Erro: Apenas ficheiros .xml são permitidos.';
+                sqlOutput.innerText = '-- Operação cancelada.';
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/convert', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    errorBox.innerText = data.error;
+                    sqlOutput.innerText = '-- Ocorreu um erro na transpilação.';
+                } else {
+                    sqlOutput.innerText = data.sql;
+                }
+            })
+            .catch(err => {
+                errorBox.innerText = 'Falha na comunicação com o servidor.';
+                sqlOutput.innerText = '';
+            });
+        }
+
+        function copyCode() {
+            const code = sqlOutput.innerText;
+            navigator.clipboard.writeText(code).then(() => {
+                const btn = document.getElementById('copy-btn');
+                const originalText = btn.innerText;
+                btn.innerText = 'Copiado!';
+                setTimeout(() => btn.innerText = originalText, 2000);
+            });
+        }
+    </script>
+</body>
+</html>
