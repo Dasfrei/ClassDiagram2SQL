@@ -63,25 +63,29 @@ def validate_model(classes_dict, relationships_list):
                 "All lines must be attached to classes at both ends."
             )
 
-    # 5. NEW: Validate Unsupported Relationship Types (Pedagogical Error)
+    # 5. Validate Unsupported Relationship Types (Pedagogical & Signavio-specific)
+    # We refined this list based on actual SAP Signavio UML Stencil types
     sql_supported_types = [
-        'UndirectedAssociation', 'Association', 'Aggregation', 
-        'Composition', 'Generalization', 'Annotation Edge'
+        'UndirectedAssociation', 
+        'Aggregation', 
+        'Composition', 
+        'Generalization', 
+        'Annotation Edge'
     ]
 
     for rel in relationships_list:
         rel_type = rel.get('type')
         if rel_type and rel_type not in sql_supported_types:
-            # Format the list of supported types for the message
+            # Create a clean list for the message
             supported_str = ", ".join([f"'{t}'" for t in sql_supported_types])
             
             raise ValueError(
                 f"Modeling Error: The relationship type '{rel_type}' is not supported for SQL generation. "
-                f"Currently, the engine only supports: {supported_str}. "
-                f"Note: Since SAP Signavio does not provide a dedicated 'Association Class' relationship, "
-                f"you must use 'Annotation Edge' to connect an association to its attributes class. "
-                f"Please replace '{rel_type}' with one of the supported structural links to ensure the "
-                "Foreign Key is created correctly."
+                f"Currently, the engine only supports the following structural links: {supported_str}. "
+                f"\n\nNote: SAP Signavio does not have a specific 'Association Class' connector. "
+                "You must use an 'Annotation Edge' to link an association line to its attribute class. "
+                f"\n\nAction: Please replace '{rel_type}' with 'Undirected Association' "
+                "if you intended to create a standard Foreign Key relationship."
             )
         
     for rel in relationships_list:
