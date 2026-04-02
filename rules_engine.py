@@ -2,6 +2,19 @@
 # RULES_ENGINE.PY
 # ==============================================================================
 
+def _get_pk_type(class_data):
+    """
+    Helper function that finds the exact data type of a table's Primary Key.
+    Ensures that Foreign Keys inherit the same data type (e.g., integer, varchar(50)).
+    """
+    for col in class_data.get('columns', []):
+        if col.get('is_pk'):
+            # Gets the type and cleans up possible constraints already attached to it
+            raw_type = str(col.get('type', 'integer')).lower()
+            clean_type = raw_type.replace(' primary key', '').replace(' not null', '').replace(' null', '').strip()
+            return clean_type
+    return "integer" # Safety fallback
+
 def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_unique=False, is_pk=False, is_nullable=False):
     target_class = classes_dict.get(target_id)
     referenced_class = classes_dict.get(referenced_id)
@@ -9,17 +22,25 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     if not target_class or not referenced_class: return
     
     ref_name = referenced_class['table_name'].upper()
+    target_name = target_class['table_name'].upper()
     
-    # --- CORREÇÃO: NOMES DE CHAVES ESTRANGEIRAS LIMPOS ---
-    fk_name = f"{role_name.upper()}_{ref_name}_ID" if role_name else f"{ref_name}_ID"
-    # -----------------------------------------------------
+    # --- NEW NAMING LOGIC: fk_sourcecolumnname_targettable_columnname ---
+    source_column_name = f"{ref_name}_ID"
+    target_table = target_name
+    column_base_name = f"{role_name.upper()}_{ref_name}_ID" if role_name else f"{ref_name}_ID"
     
-    # Define a nulidade com base na cardinalidade mínima
+    fk_name = f"FK_{source_column_name}_{target_table}_{column_base_name}"
+    # --------------------------------------------------------------------
+    
+    # Define nullability based on minimum cardinality
     null_status = "null" if is_nullable else "not null"
+    
+    # Fetch the original data type of the referenced PK
+    pk_type = _get_pk_type(referenced_class)
     
     new_fk_column = {
         "name": fk_name,
-        "type": f"integer {null_status}", 
+        "type": f"{pk_type} {null_status}", 
         "is_fk": True,
         "references_table": referenced_class['table_name'],
         "references_pk": f"{ref_name}_ID",
@@ -39,47 +60,51 @@ def create_junction_table(classes_dict, source_id, target_id, rel_name=None, rol
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
     
-    # 1. Resolver Nomes da Tabela e Colunas
+    # Extract PK types from both tables
+    s_pk_type = _get_pk_type(source_class)
+    t_pk_type = _get_pk_type(target_class)
+    
+    # 1. Resolve Table and Base Column Names
     if source_id == target_id:
-        # É UM AUTO-RELACIONAMENTO (Ex: PESSOA -> PESSOA)
+        # IT'S A SELF-RELATIONSHIP (E.g., PERSON -> PERSON)
         table_name = s_name
-        
-        # O Nome da Relação é obrigatório para não ficar com o nome da base
         clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else "RELACOES"
         table_name = f"{table_name}_{clean_rel_name}"
-        
-        # Colunas e PKs exclusivas
-        col1_name = role_start.strip().replace(" ", "_").upper() + "_ID" if role_start else f"{s_name}_ID_1"
-        col2_name = role_end.strip().replace(" ", "_").upper() + "_ID" if role_end else f"{t_name}_ID_2"
-        
+        col1_base_name = role_start.strip().replace(" ", "_").upper() + "_ID" if role_start else f"{s_name}_ID_1"
+        col2_base_name = role_end.strip().replace(" ", "_").upper() + "_ID" if role_end else f"{t_name}_ID_2"
     else:
-        # É UMA RELAÇÃO NORMAL (Ex: PESSOA -> PROJETO)
+        # IT'S A NORMAL RELATIONSHIP (E.g., PERSON -> PROJECT)
         table_name = f"{s_name}_{t_name}"
         if rel_name:
             clean_rel_name = rel_name.strip().replace(" ", "_").upper()
             table_name = f"{table_name}_{clean_rel_name}"
             
-        col1_name = f"{s_name}_ID"
-        col2_name = f"{t_name}_ID"
+        col1_base_name = f"{s_name}_ID"
+        col2_base_name = f"{t_name}_ID"
 
-    # 3. Criar uma chave ÚNICA para o dicionário
+    # --- NEW NAMING LOGIC APPLIED TO JUNCTIONS ---
+    fk_name_1 = f"FK_{s_name}_ID_{table_name}_{col1_base_name}"
+    fk_name_2 = f"FK_{t_name}_ID_{table_name}_{col2_base_name}"
+    # ---------------------------------------------
+
+    # 3. Create a UNIQUE key for the dictionary
     new_table_id = f"junction_{table_name}"
     
-    # 4. Injetar a nova tabela no dicionário
+    # 4. Inject the new table into the dictionary
     classes_dict[new_table_id] = {
         "table_name": table_name,
         "columns": [
             {
-                "name": col1_name,
-                "type": "integer not null",
+                "name": fk_name_1,
+                "type": f"{s_pk_type} not null", # Dynamically Injected Type
                 "is_fk": True,
                 "references_table": source_class['table_name'],
                 "references_pk": f"{s_name}_ID",
                 "is_pk": True
             },
             {
-                "name": col2_name,
-                "type": "integer not null",
+                "name": fk_name_2,
+                "type": f"{t_pk_type} not null", # Dynamically Injected Type
                 "is_fk": True,
                 "references_table": target_class['table_name'],
                 "references_pk": f"{t_name}_ID",
@@ -98,11 +123,21 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
+    target_table = assoc_class['table_name'].upper()
     
-    # Add Parent IDs to the Associative Class (Inscrição) as FK/PKs
+    # Extract PK types from both tables
+    s_pk_type = _get_pk_type(source_class)
+    t_pk_type = _get_pk_type(target_class)
+    
+    # --- NEW NAMING LOGIC APPLIED TO ASSOCIATIVE CLASSES ---
+    fk_name_1 = f"FK_{s_name}_ID_{target_table}_{s_name}_ID"
+    fk_name_2 = f"FK_{t_name}_ID_{target_table}_{t_name}_ID"
+    # -------------------------------------------------------
+    
+    # Add Parent IDs to the Associative Class (e.g., Enrollment) as FK/PKs
     assoc_class['columns'].append({
-        "name": f"{s_name}_ID",
-        "type": "integer not null",
+        "name": fk_name_1,
+        "type": f"{s_pk_type} not null", # Dynamically Injected Type
         "is_fk": True,
         "references_table": source_class['table_name'],
         "references_pk": f"{s_name}_ID",
@@ -110,8 +145,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     })
     
     assoc_class['columns'].append({
-        "name": f"{t_name}_ID",
-        "type": "integer not null",
+        "name": fk_name_2,
+        "type": f"{t_pk_type} not null", # Dynamically Injected Type
         "is_fk": True,
         "references_table": target_class['table_name'],
         "references_pk": f"{t_name}_ID",
@@ -150,7 +185,7 @@ def apply_relational_rules(classes_dict, relationships_list):
     for node_id, data in classes_dict.items():
         base_t_name = data['table_name'].upper()
         
-        # CENÁRIO 1: Evitar Tabelas com o mesmo nome globalmente
+        # SCENARIO 1: Avoid Tables with the same name globally
         t_name = base_t_name
         counter = 2
         while t_name in used_table_names:
@@ -158,7 +193,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             counter += 1
             
         used_table_names.add(t_name)
-        data['table_name'] = t_name # Atualiza permanentemente no dicionário
+        data['table_name'] = t_name # Update permanently in the dictionary
         
         is_subclass = node_id in subclasses_ids
         

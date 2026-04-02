@@ -8,13 +8,10 @@ import unicodedata
 import re
 
 def slugify_name(text):
-    """Remove acentos, espaços e caracteres especiais, retornando UPPER_CASE puro."""
+    """Remove accents, spaces and special characters, returning pure UPPER_CASE."""
     if not text: return ""
-    # Remove acentos (ex: Inscrição -> Inscricao)
     text = unicodedata.normalize('NFKD', text).encode('ASCII', 'ignore').decode('utf-8')
-    # Substitui espaços, hífens e quebras de linha por underscore
     text = re.sub(r'[-\s]+', '_', text)
-    # Remove qualquer coisa que não seja letra, número ou underscore
     text = re.sub(r'[^\w\s]', '', text)
     return text.upper().strip('_')
 
@@ -30,27 +27,24 @@ def parse_simple(file_path):
         block = tag.parent
         node_id = block.get('rdf:about')
         
-        # --- NEW: INTERFACE KILL SWITCH ---
+        # Interface Kill Switch
         type_node = block.find('type') 
         if type_node and "Interface" in type_node.text:
             continue 
-        # ----------------------------------
 
-        # --- CENÁRIO 3 E 5: LIMPEZA DE NOME E CLASSES FANTASMAS ---
+        # Name cleaning and Ghost Class handling
         name_tag = block.find('classname')
         raw_name = name_tag.text if name_tag and name_tag.text else ""
         table_name = slugify_name(raw_name)
         
         if not table_name:
-            # Usa os últimos 4 caracteres do ID para garantir nome único
             table_name = f"UNNAMED_{node_id[-4:].upper()}"
-        # ----------------------------------------------------------
 
         if "INTERFACE" in table_name:
             continue
 
         columns = []
-        seen_cols = set() # Registo de colunas usadas nesta tabela
+        seen_cols = set() 
         attributes_tag = block.find('attributescomplex')
         
         if attributes_tag and attributes_tag.text:
@@ -61,9 +55,9 @@ def parse_simple(file_path):
                     col_clean = slugify_name(col_raw)
                     
                     if not col_clean:
-                        continue # Ignora colunas vazias
+                        continue 
                         
-                    # --- CENÁRIO 2: ATRIBUTOS DUPLICADOS NA MESMA CLASSE ---
+                    # Handle duplicate attributes in the same class
                     original_col_name = col_clean
                     counter = 2
                     while col_clean in seen_cols:
@@ -71,7 +65,6 @@ def parse_simple(file_path):
                         counter += 1
                         
                     seen_cols.add(col_clean)
-                    # -------------------------------------------------------
                     
                     columns.append({
                         "name": col_clean,
@@ -88,19 +81,16 @@ def parse_simple(file_path):
 
 def parse_relationships(file_path):
     """
-    Reads the XML file, maps which class shot which line, 
-    and extracts all relationship edges (target, type, cardinalities, roles, and name).
-    Includes a 'fixer' for inverted cardinalities/roles from Signavio.
+    Reads the XML file and extracts ALL relationship edges.
+    The filtering of supported/unsupported types is now handled by the Validator
+    to provide better feedback to the user.
     """
     relationships = []
 
-    # Open the file and create the "soup"
     with open(file_path, 'r', encoding='utf-8') as file:
         soup = BeautifulSoup(file, 'xml')
 
-    # ==========================================
-    # STEP A: Map the Sources (Which class owns the line?)
-    # ==========================================
+    # STEP A: Map the Sources
     line_sources = {}
     for desc in soup.find_all('Description'):
         source_id = desc.get('rdf:about')
@@ -109,18 +99,20 @@ def parse_relationships(file_path):
             if line_id:
                 line_sources[line_id] = source_id
 
-    # ==========================================
     # STEP B: Extract Relationship Data
-    # ==========================================
-    supported_types = [
-        'UndirectedAssociation','Aggregation', 
-        'Composition', 'Generalization', 'naryAssociation', 'Annotation Edge'
-    ]
-
+    # Expanded list to catch unsupported types (Dependency, Realization, etc.)
+    # so the validator can explain WHY they are not supported.
+   # Expandido para capturar tudo o que o utilizador possa desenhar
+    # Adicionado 'DirectedAssociation' e 'Association' (variações do Signavio)
+    all_visible_types = [
+    'UndirectedAssociation', 'Association', 'DirectedAssociation',  # Adicionado aqui
+    'Aggregation', 'Composition', 'Generalization', 
+    'Annotation Edge', 'Dependency', 'Realization'
+]
     for tag in soup.find_all('type'):
         rel_type = tag.text.strip() if tag.text else ""
         
-        if rel_type in supported_types:
+        if rel_type in all_visible_types:
             block = tag.parent
             edge_id = block.get('rdf:about')
             
@@ -131,41 +123,32 @@ def parse_relationships(file_path):
             # 2. Get Source ID
             source_id = line_sources.get(edge_id)
 
-            # 3. Get Cardinalities (Raw)
+            # 3. Get Cardinalities
             c_start_tag = block.find('cardinalitystart')
             card_start = c_start_tag.text.strip() if c_start_tag and c_start_tag.text else ""
             
             c_end_tag = block.find('cardinalityend')
             card_end = c_end_tag.text.strip() if c_end_tag and c_end_tag.text else ""
 
-            # 4. Get Roles (Raw)
+            # 4. Get Roles
             r_start_tag = block.find('rolestart')
             role_start = r_start_tag.text.strip() if r_start_tag and r_start_tag.text else ""
             
             r_end_tag = block.find('roleend')
             role_end = r_end_tag.text.strip() if r_end_tag and r_end_tag.text else ""
 
-            # ==========================================================
-            # CORREÇÃO: "DESENTORTADOR" DE SIGNAVIO
-            # Se o utilizador trocou os campos no diagrama, nós corrigimos aqui.
-            # ==========================================================
+            # 5. Signavio "De-twister" (Correction for swapped fields)
             valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
-            
-            # Verificar inversão no Start (Início da linha)
             if role_start in valid_cards and card_start not in valid_cards:
-                # Se o role parece uma cardinalidade e a cardinalidade parece um nome... troca!
                 card_start, role_start = role_start, card_start
-                
-            # Verificar inversão no End (Fim da linha)
             if role_end in valid_cards and card_end not in valid_cards:
                 card_end, role_end = role_end, card_end
-            # ==========================================================
 
-            # 5. Get Name
+            # 6. Get Name
             name_tag = block.find('name')
             rel_name = name_tag.text.strip() if name_tag and name_tag.text else ""
 
-            # 6. Store in the list
+            # 7. Store in the list
             relationships.append({
                 "edge_id": edge_id,
                 "type": rel_type,

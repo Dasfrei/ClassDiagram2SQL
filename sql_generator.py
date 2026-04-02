@@ -1,6 +1,7 @@
 # ==============================================================================
 # SQL_GENERATOR.PY - Phase 3: The Builder
 # ==============================================================================
+import hashlib
 
 def generate_sql(classes_dict):
     """
@@ -48,14 +49,15 @@ def generate_sql(classes_dict):
             name = col['name'].upper()
             raw_type = str(col['type']).lower()
             
-            # --- CORREÇÃO: MAPEAMENTO PROFISSIONAL DE TIPOS DE DADOS ---
-            if "string" in raw_type: sql_type = "varchar(255)"
+            # --- PROFESSIONAL DATA TYPE MAPPING ---
+            if "string" in raw_type or "varchar" in raw_type: sql_type = "varchar(255)"
+            elif "int" in raw_type or "integer" in raw_type: sql_type = "integer"
             elif "double" in raw_type or "decimal" in raw_type: sql_type = "numeric(10,2)"
             elif "boolean" in raw_type: sql_type = "boolean"
             elif "date" in raw_type: sql_type = "date"
             elif "enum" in raw_type: sql_type = "varchar(50)"
-            else: sql_type = "varchar(255)" # <-- CENÁRIO 4: Fallback seguro (Texto aceita tudo)
-            # -----------------------------------------------------------
+            else: sql_type = "varchar(255)" # Safe fallback for unknown types
+            # --------------------------------------
 
             # Check for UNIQUE constraint (1:1 relationships)
             unique_attr = " unique" if col.get('is_unique') else ""
@@ -77,19 +79,27 @@ def generate_sql(classes_dict):
             if col.get('is_fk'):
                 ref_table = col['references_table'].upper()
                 
-                # --- CORREÇÃO: CONSTRAINT MAIS CURTA E ÚNICA ---
-                # Evita colisões e ultrapassar o limite de 63 caracteres da BD
-                constraint_name = f"FK_{table_name}_{name}"
-                # -----------------------------------------------
+                # --- NEW CONSTRAINT NAMING LOGIC ---
+                # If the column name already has the descriptive FK_ prefix, use it to avoid Double FK_
+                if name.startswith("FK_"):
+                    constraint_name = name
+                else:
+                    constraint_name = f"FK_{table_name}_{name}"
                 
-                # FIX: Instead of assuming {ref_table}_ID, we look up the actual PK in our map
+                # Safety Limit Check: Ensure it does not exceed 63 characters (PostgreSQL/Oracle limits)
+                if len(constraint_name) > 63:
+                    # Generate a short hash to guarantee uniqueness and append it to a truncated name
+                    hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                    constraint_name = f"{constraint_name[:56]}_{hash_str}"
+                # -----------------------------------
+                
+                # Look up the actual PK in our map
                 ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
                 
-                # --- CENÁRIO 6: Proteção contra apagamento suicida (Auto-relacionamentos) ---
-                delete_rule = "restrict" # Padrão seguro
+                # Self-referencing protection
+                delete_rule = "restrict" 
                 if table_name == ref_table:
-                    delete_rule = "restrict" # Força sempre restrict se a tabela aponta para si própria
-                # ----------------------------------------------------------------------------
+                    delete_rule = "restrict" # Always force restrict on self-references
                 
                 alter_statements.append(
                     f"alter table {table_name}\n"
@@ -104,7 +114,14 @@ def generate_sql(classes_dict):
         if pk_cols:
             sql_lines.append(",\n\n")
             unique_pks = list(dict.fromkeys(pk_cols)) # Remove duplicates
-            sql_lines.append(f"   constraint PK_{table_name} primary key ({', '.join(unique_pks)})")
+            
+            pk_constraint_name = f"PK_{table_name}"
+            # Ensure PK constraint name doesn't exceed database limits either
+            if len(pk_constraint_name) > 63:
+                hash_str = hashlib.md5(pk_constraint_name.encode()).hexdigest()[:6]
+                pk_constraint_name = f"{pk_constraint_name[:56]}_{hash_str}"
+                
+            sql_lines.append(f"   constraint {pk_constraint_name} primary key ({', '.join(unique_pks)})")
             
         sql_lines.append("\n);\n")
 

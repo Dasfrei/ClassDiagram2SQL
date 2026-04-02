@@ -1,7 +1,9 @@
-# app.py
 from flask import Flask, render_template, request, jsonify
 import os
+
+# Import dos teus módulos
 import parser_xml
+import validator      # O nosso Cão de Guarda
 import rules_engine
 import sql_generator
 
@@ -29,28 +31,39 @@ def convert_xml():
         file.save(filepath)
         
         try:
-            # 1. Extração (Phase 1)
+            # 1. PARSE
             classes_dict = parser_xml.parse_simple(filepath)
             relationships_list = parser_xml.parse_relationships(filepath)
             
-            # 2. Análise Semântica (Phase 2)
-            processed_classes = rules_engine.apply_relational_rules(classes_dict, relationships_list)
+            # ==========================================================
+            # 2. VALIDAÇÃO ESTRITA
+            # Se encontrar erro, dispara ValueError e foge para o "except"
+            # ==========================================================
+            validator.validate_model(classes_dict, relationships_list)
             
-            # 3. Geração SQL (Phase 3 & 4)
+            # 3. REGRAS E SQL (Só corre se a validação disser "True")
+            processed_classes = rules_engine.apply_relational_rules(classes_dict, relationships_list)
             sql_output = sql_generator.generate_sql(processed_classes)
             
-            # Limpeza do ficheiro temporário
+            # Apaga o ficheiro temporário e devolve o SQL
             os.remove(filepath)
-            
             return jsonify({'sql': sql_output})
             
-        except Exception as e:
-            # Apaga o ficheiro mesmo se houver erro
+        except ValueError as ve:
+            # === É AQUI QUE O ERRO DO VALIDATOR É APANHADO ===
             if os.path.exists(filepath):
                 os.remove(filepath)
-            return jsonify({'error': f"Erro interno do motor: {str(e)}"}), 500
+            # Retorna Status 400 (Bad Request) para o JavaScript mostrar o erro a vermelho
+            return jsonify({'error': str(ve)}), 400
+            
+        except Exception as e:
+            # Falhas catastróficas imprevistas
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            return jsonify({'error': f"Erro interno do servidor: {str(e)}"}), 500
             
     return jsonify({'error': 'Formato inválido. Por favor envie um ficheiro XML.'}), 400
 
 if __name__ == '__main__':
+    # O debug=True força o Flask a reiniciar sempre que mudas o código
     app.run(debug=True, port=5000)
