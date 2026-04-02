@@ -1,0 +1,37 @@
+/* Drag & Drop Zone Base */
+.drop-zone {
+    border: 2px dashed #6c757d;
+    border-radius: 8px;
+    padding: 40px 20px;
+    text-align: center;
+    background-color: #f8f9fa;
+    color: #6c757d;
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+
+/* Hover and Drag State */
+.drop-zone:hover, .drop-zone.dragover {
+    background-color: #e2e3e5;
+    border-color: #0d6efd;
+    color: #0d6efd;
+}
+
+/* NEW: Success Visual State when File is Loaded */
+.drop-zone.file-selected {
+    border-color: #198754; /* Success Green */
+    background-color: #f0fdf4; /* Very light green */
+    color: #155724;
+}
+
+/* SQL Code Container */
+.code-container {
+    background-color: #272822 !important; /* Dark Theme */
+    color: #f8f8f2 !important;
+    min-height: 500px;
+    max-height: 600px;
+    overflow-y: auto;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 14px;
+    border-radius: 0 0 5px 5px;
+}

@@ -26,6 +26,8 @@ def validate_model(classes_dict, relationships_list):
         if name in seen_classes:
             raise ValueError(
                 f"Modeling Error: The class name '{name}' is duplicated. "
+
+                
                 "Database table names must be strictly unique globally."
             )
         seen_classes.add(name)
