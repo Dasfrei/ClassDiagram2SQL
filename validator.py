@@ -200,23 +200,35 @@ def validate_model(classes_dict, relationships_list):
                     )
 
     # 10. Validate Bizarre/Invalid Cardinality Syntax
-    valid_cardinalities = ['1', '*', '0..1', '1..*', '0..*', 'N', 'M']
+    import re # Adiciona este import no topo do validator.py, se preferires
+    
     for rel in relationships_list:
         if rel['type'] in ['Association', 'Aggregation', 'Composition']:
             multi_src = rel.get('multiplicity_source', '').strip().upper()
             multi_tgt = rel.get('multiplicity_target', '').strip().upper()
             
-            # Helper to check if string contains only valid characters or is in the list
             def is_valid_multiplicity(m):
-                if not m: return True # Signavio sometimes leaves it blank for defaults, we allow it
-                # Remove brackets like [1..*]
-                m_clean = m.replace('[', '').replace(']', '')
-                return any(v in m_clean for v in valid_cardinalities) or m_clean.isdigit()
+                if not m: return True # Vazio é permitido (o Signavio assume omissões)
+                
+                # Limpa parênteses retos (ex: [1..*] passa a 1..*)
+                m_clean = m.replace('[', '').replace(']', '').strip()
+                
+                # Regra 1: Valor único exato -> Apenas números, '*', 'N' ou 'M'
+                # Ex: 1, 5, *, N, M
+                if re.match(r'^(\d+|\*|[NM])$', m_clean):
+                    return True
+                    
+                # Regra 2: Intervalo exato -> Número seguido de ".." seguido de Número, '*', 'N' ou 'M'
+                # Ex: 0..1, 1..*, 5..10, 0..N
+                if re.match(r'^\d+\.\.(\d+|\*|[NM])$', m_clean):
+                    return True
+                    
+                return False
 
             if not is_valid_multiplicity(multi_src) or not is_valid_multiplicity(multi_tgt):
                  raise ValueError(
                     f"Modeling Error: Unrecognized multiplicity/cardinality format detected ('{multi_src}' or '{multi_tgt}'). "
-                    "Please use standard UML notations like '1', '*', '0..1', or '1..*'."
+                    "Please use standard UML notations. Valid examples: '1', '*', '0..1', '1..*', or exact ranges like '5..10'."
                 )
 
     # If the function reaches this point, the model passed all strict validations.
