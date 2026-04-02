@@ -1,16 +1,17 @@
 from flask import Flask, render_template, request, jsonify
 import os
+import datetime
 
-# Import dos teus módulos
+# Import custom modules
 import parser_xml
-import validator      # O nosso Cão de Guarda
+import validator
 import rules_engine
 import sql_generator
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'uploads'
 
-# Garante que a pasta uploads existe
+# Ensure the uploads directory exists before accepting files
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
 @app.route('/')
@@ -20,11 +21,12 @@ def index():
 @app.route('/convert', methods=['POST'])
 def convert_xml():
     if 'file' not in request.files:
-        return jsonify({'error': 'Nenhum ficheiro recebido'}), 400
+        return jsonify({'error': 'No file received.'}), 400
         
     file = request.files['file']
+    
     if file.filename == '':
-        return jsonify({'error': 'Nome de ficheiro vazio'}), 400
+        return jsonify({'error': 'Empty file name.'}), 400
 
     if file and file.filename.endswith('.xml'):
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
@@ -35,35 +37,49 @@ def convert_xml():
             classes_dict = parser_xml.parse_simple(filepath)
             relationships_list = parser_xml.parse_relationships(filepath)
             
-            # ==========================================================
-            # 2. VALIDAÇÃO ESTRITA
-            # Se encontrar erro, dispara ValueError e foge para o "except"
-            # ==========================================================
-            validator.validate_model(classes_dict, relationships_list)
+            # 2. STRICT VALIDATION
+            warnings_list = validator.validate_model(classes_dict, relationships_list)
             
-            # 3. REGRAS E SQL (Só corre se a validação disser "True")
+            # 3. RULES ENGINE
             processed_classes = rules_engine.apply_relational_rules(classes_dict, relationships_list)
-            sql_output = sql_generator.generate_sql(processed_classes)
             
-            # Apaga o ficheiro temporário e devolve o SQL
+            # Formats for timestamps and filenames
+            now = datetime.datetime.now().astimezone()
+            readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
+            compact_date = now.strftime("%Y%m%d")
+            base_filename = os.path.splitext(file.filename)[0] # Removes .xml
+            
+            metadata = {
+                "filename": file.filename,
+                "timestamp": readable_time,
+                "warnings": warnings_list
+            }
+            
+            # Generate both outputs
+            sql_output = sql_generator.generate_sql(processed_classes, metadata)
+            audit_output = sql_generator.generate_audit_report(processed_classes, metadata)
+            
             os.remove(filepath)
-            return jsonify({'sql': sql_output})
+            
+            # Send everything to the frontend
+            return jsonify({
+                'sql': sql_output,
+                'audit': audit_output,
+                'base_name': base_filename,
+                'compact_date': compact_date
+            })
             
         except ValueError as ve:
-            # === É AQUI QUE O ERRO DO VALIDATOR É APANHADO ===
             if os.path.exists(filepath):
                 os.remove(filepath)
-            # Retorna Status 400 (Bad Request) para o JavaScript mostrar o erro a vermelho
             return jsonify({'error': str(ve)}), 400
             
         except Exception as e:
-            # Falhas catastróficas imprevistas
             if os.path.exists(filepath):
                 os.remove(filepath)
-            return jsonify({'error': f"Erro interno do servidor: {str(e)}"}), 500
+            return jsonify({'error': f"Internal server error: {str(e)}"}), 500
             
-    return jsonify({'error': 'Formato inválido. Por favor envie um ficheiro XML.'}), 400
+    return jsonify({'error': 'Invalid format. Please upload an XML file.'}), 400
 
 if __name__ == '__main__':
-    # O debug=True força o Flask a reiniciar sempre que mudas o código
     app.run(debug=True, port=5000)

@@ -1,115 +1,147 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>UML to SQL Engine - SAP Signavio</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
+
 <body class="bg-light d-flex flex-column min-vh-100">
 
-<nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
-    <div class="container-fluid container">
-        <span class="navbar-brand mb-0 h1">🛠️ SAP Signavio UML to SQL Engine (V3)</span>
-    </div>
-</nav>
-
-<div class="container flex-grow-1">
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="p-4 bg-white border rounded shadow-sm">
-                <h4 class="text-primary">About this Tool</h4>
-                <p class="mb-0">
-                    This engine is designed to bridge the gap between conceptual modeling and database implementation. 
-                    It imports <strong>UML Class Diagrams exported as XML from SAP Signavio</strong> and validates them against strict relational database integrity rules (PKs, FKs, Multiplicity, Inheritance). 
-                    If the model is structurally sound, it automatically generates the corresponding DDL <strong>SQL script</strong>.
-                </p>
-            </div>
+    <nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
+        <div class="container-fluid container">
+            <span class="navbar-brand mb-0 h1">🛠️ SAP Signavio UML to SQL Engine (V3)</span>
         </div>
-    </div>
+    </nav>
 
-    <div class="row">
-        <div class="col-md-5">
-            <div class="card shadow-sm mb-4">
-                <div class="card-body">
-                    <h5 class="card-title">1. Upload Diagram</h5>
-                    <form id="uploadForm">
-                        <div class="drop-zone mt-3 mb-3" id="dropZone">
-                            <span id="dropText">
-                                <i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>
-                                Drag & Drop your Signavio XML here<br>or click to browse
-                            </span>
-                            <input type="file" id="xmlFile" name="file" accept=".xml" class="d-none">
-                        </div>
-                        <button type="submit" class="btn btn-primary w-100 fw-bold" id="btnConvert">Generate SQL</button>
-                    </form>
+    <div class="container flex-grow-1">
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="p-4 bg-white border rounded shadow-sm">
+                    <h4 class="text-primary">About this Tool</h4>
+                    <p class="mb-0">
+                        This engine is designed to bridge the gap between conceptual modeling and database
+                        implementation.
+                        It imports <strong>UML Class Diagrams exported as XML from SAP Signavio</strong> and validates
+                        them against strict relational database integrity rules (PKs, FKs, Multiplicity, Inheritance).
+                        If the model is structurally sound, it automatically generates the corresponding DDL <strong>SQL
+                            script</strong>.
+                    </p>
                 </div>
             </div>
+        </div>
 
-            <div id="statusArea" class="alert d-none shadow-sm" role="alert">
-                <h6 class="alert-heading fw-bold" id="statusTitle"></h6>
-                <p class="mb-0" id="statusMessage"></p>
-            </div>
+        <div class="row">
+            <div class="col-md-5">
+                <div class="card shadow-sm mb-4">
+                    <div class="card-body">
+                        <h5 class="card-title">1. Upload Diagram</h5>
+                        <form id="uploadForm">
+                            <div class="drop-zone mt-3 mb-3" id="dropZone">
+                                <span id="dropText">
+                                    <i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>
+                                    Drag & Drop your Signavio XML here<br>or click to browse
+                                </span>
+                                <input type="file" id="xmlFile" name="file" accept=".xml" class="d-none">
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100 fw-bold" id="btnConvert">Generate
+                                SQL</button>
+                        </form>
+                    </div>
+                </div>
 
-            <div class="accordion shadow-sm mb-4" id="guideAccordion">
-                <div class="accordion-item">
-                    <h2 class="accordion-header" id="headingOne">
-                        <button class="accordion-button collapsed bg-secondary text-white fw-bold" type="button" data-bs-toggle="collapse" data-bs-toggle="collapse" data-bs-target="#collapseOne" aria-expanded="false" aria-controls="collapseOne">
-                            📘 Signavio Quick Guide & Best Practices
-                        </button>
-                    </h2>
-                    <div id="collapseOne" class="accordion-collapse collapse" aria-labelledby="headingOne" data-bs-parent="#guideAccordion">
-                        <div class="accordion-body" style="font-size: 0.9rem;">
-                            <strong>How to Export from Signavio:</strong>
-                            <ol class="mb-3 ps-3">
-                                <li>Open your UML Class diagram in the editor.</li>
-                                <li>Go to the top menu: <code>Import / Export</code>.</li>
-                                <li>Select <code>Export XML</code> (or RDF/XML).</li>
-                                <li>Download the <code>.xml</code> file and upload it here.</li>
-                            </ol>
-                            
-                            <strong>Modeling Rules for SQL:</strong>
-                            <ul class="mb-0 ps-3">
-                                <li><strong>Foreign Keys (1:1, 1:N):</strong> Use <span class="badge bg-light text-dark border">Undirected Association</span>.</li>
-                                <li><strong>Inheritance:</strong> Use <span class="badge bg-light text-dark border">Generalization</span>. The child table will use the parent's PK as its own PK/FK.</li>
-                                <li><strong>Association Classes (N:M with attributes):</strong> Draw the N:M association line, create a class for the attributes, and link them using an <span class="badge bg-info text-dark border">Annotation Edge</span>.</li>
-                                <li><strong>Data Types:</strong> Ensure attributes have standard types (e.g., Integer, String, Date). Unrecognized types default to <code>varchar(100)</code>.</li>
-                                <li class="text-danger mt-2"><strong>Strictly Avoid:</strong> <code>Directed Association</code> (arrows) and <code>Dependency</code>. They do not generate structural database links.</li>
-                            </ul>
+                <div id="statusArea" class="alert d-none shadow-sm" role="alert">
+                    <h6 class="alert-heading fw-bold" id="statusTitle"></h6>
+                    <p class="mb-0" id="statusMessage"></p>
+                </div>
+
+                <div class="accordion shadow-sm mb-4" id="guideAccordion">
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="headingOne">
+                            <button class="accordion-button collapsed bg-secondary text-white fw-bold" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#collapseOne" aria-expanded="false"
+                                aria-controls="collapseOne">
+                                📘 Signavio Quick Guide & Best Practices
+                            </button>
+                        </h2>
+                        <div id="collapseOne" class="accordion-collapse collapse" aria-labelledby="headingOne"
+                            data-bs-parent="#guideAccordion">
+                            <div class="accordion-body text-dark" style="font-size: 0.95rem; line-height: 1.6;">
+
+                                <h6 class="fw-bold mb-2">How to Export from Signavio:</h6>
+                                <ol class="mb-4 ps-3">
+                                    <li>Open your UML Class diagram in the editor.</li>
+                                    <li>Go to the top menu: <strong>Import / Export</strong>.</li>
+                                    <li>Select <strong>Export XML</strong> (or RDF/XML).</li>
+                                    <li>Download the <code>.xml</code> file and upload it here.</li>
+                                </ol>
+
+                                <h6 class="fw-bold mb-2">Modeling Rules for SQL:</h6>
+                                <ul class="mb-0 ps-3">
+                                    <li class="mb-2"><strong>Foreign Keys (1:1, 1:N):</strong> Use <span
+                                            class="badge bg-light text-dark border">Undirected Association</span>.</li>
+                                    <li class="mb-2"><strong>Inheritance:</strong> Use <span
+                                            class="badge bg-light text-dark border">Generalization</span>. The child
+                                        table will use the parent's PK as its own PK/FK.</li>
+                                    <li class="mb-2"><strong>Association Classes (N:M):</strong> Draw the N:M
+                                        association line, create a class for the attributes, and link them using an
+                                        <span class="badge bg-light text-dark border">Annotation Edge</span>.</li>
+                                    <li class="mb-3"><strong>Data Types:</strong> Ensure attributes have standard types
+                                        (e.g., Integer, String, Date). Unrecognized types default to
+                                        <code>varchar(100)</code>.</li>
+
+                                    <li class="pt-3 border-top" style="list-style-type: none; margin-left: -1rem;">
+                                        <span class="text-danger fw-bold">⚠️ Strictly Avoid:</span>
+                                        <strong>Directed Association</strong> (arrows), <strong>Dependency</strong>,
+                                        <strong>Realization</strong>, and <strong>n-ary Association</strong>.<br>
+                                        <span class="text-muted" style="font-size: 0.85rem;">These represent abstract
+                                            concepts or logic dependencies that do not map directly to standard Foreign
+                                            Keys in a relational database.</span>
+                                    </li>
+                                </ul>
+
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
-        </div>
 
-        <div class="col-md-7">
-            <div class="card shadow-sm h-100">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <span class="fw-bold">2. Generated SQL Output</span>
-                    <div>
-                        <button id="btnCopy" class="btn btn-sm btn-outline-secondary d-none">Copy Code</button>
-                        <button id="btnDownload" class="btn btn-sm btn-success d-none">Download .sql</button>
+            <div class="col-md-7">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <span class="fw-bold">2. Generated SQL Output</span>
+                        <div>
+                            <button id="btnCopy" class="btn btn-sm btn-outline-secondary d-none">Copy SQL</button>
+                            <button id="btnDownloadSql" class="btn btn-sm btn-outline-primary d-none">Download
+                                .sql</button>
+                            <button id="btnDownloadZip" class="btn btn-sm btn-success d-none">Download All
+                                (.zip)</button>
+                        </div>
                     </div>
-                </div>
-                <div class="card-body p-0">
-                    <pre class="m-0"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML file...</code></pre>
+                    <div class="card-body p-0">
+                        <pre
+                            class="m-0"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML file...</code></pre>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-</div>
 
-<footer class="bg-dark text-white text-center py-3 mt-auto">
-    <div class="container" style="font-size: 0.85rem;">
-        <p class="mb-1">&copy; 2024 UML to SQL Engine. All rights reserved.</p>
-        <p class="mb-0 text-muted">
-            Developed by: <strong>[Your Name/Team]</strong> | Last Updated: <strong>October 2024</strong>
-        </p>
-    </div>
-</footer>
+    <footer class="bg-dark text-white text-center py-3 mt-auto">
+        <div class="container" style="font-size: 0.85rem;">
+            <p class="mb-1">&copy; 2024 UML to SQL Engine. All rights reserved.</p>
+            <p class="mb-0 text-muted">
+                Developed by: <strong>[Your Name/Team]</strong> | Last Updated: <strong>October 2024</strong>
+            </p>
+        </div>
+    </footer>
 
-<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
+
 </html>

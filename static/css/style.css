@@ -26,10 +26,10 @@
 
 /* SQL Code Container */
 .code-container {
-    background-color: #272822 !important; /* Dark Theme */
+    background-color: #272822 !important;
     color: #f8f8f2 !important;
-    min-height: 500px;
-    max-height: 750px;
+    min-height: 60vh;
+    max-height: 75vh;
     overflow-y: auto;
     font-family: 'Courier New', Courier, monospace;
     font-size: 14px;
