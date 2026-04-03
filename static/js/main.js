@@ -9,13 +9,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const statusMessage = document.getElementById("statusMessage");
     
     const sqlOutput = document.getElementById("sqlOutput");
+    const treeOutput = document.getElementById("treeOutput"); // Selecionar a árvore
     
-    // Buttons
+    // Botões
     const btnCopy = document.getElementById("btnCopy");
     const btnDownloadSql = document.getElementById("btnDownloadSql");
     const btnDownloadZip = document.getElementById("btnDownloadZip");
 
-    // Global variables to hold data
     let currentSQL = ""; 
     let currentAudit = "";
     let fileBaseName = "";
@@ -52,20 +52,32 @@ document.addEventListener("DOMContentLoaded", function () {
         document.getElementById("btnConvert").disabled = true;
 
         try {
+            console.log("A enviar pedido para o Python...");
             const response = await fetch('/convert', { method: 'POST', body: formData });
             const data = await response.json();
 
             if (response.ok) {
+                console.log("Resposta 200 OK recebida do Python. A atualizar UI...");
                 showStatus("success", "Validation Successful!", "The diagram complies with all structural rules. Files generated successfully.");
                 
-                // Store payloads
                 currentSQL = data.sql;
                 currentAudit = data.audit;
                 fileBaseName = data.base_name;
                 fileDate = data.compact_date;
 
+                // 1. Atualizar SQL
                 sqlOutput.textContent = currentSQL;
                 sqlOutput.classList.remove("text-muted");
+                
+                // 2. Atualizar Árvore (Verifica se o elemento HTML existe)
+                if (treeOutput) {
+                    treeOutput.innerHTML = renderSchemaTree(data.schema_data);
+                    treeOutput.classList.remove("text-muted");
+                    console.log("Árvore desenhada com sucesso!");
+                } else {
+                    console.error("ERRO HTML: Não encontrei a div com id='treeOutput'");
+                }
+
                 btnCopy.classList.remove("d-none");
                 btnDownloadSql.classList.remove("d-none");
                 btnDownloadZip.classList.remove("d-none");
@@ -78,7 +90,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 btnDownloadZip.classList.add("d-none");
             }
         } catch (error) {
-            showStatus("error", "Connection Error", "Could not communicate with the server. Please check if the Flask app is running.");
+            console.error("CRASH NO JAVASCRIPT:", error);
+            showStatus("error", "System Error", `An error occurred in the browser: ${error.message}`);
         } finally {
             document.getElementById("btnConvert").innerText = originalBtnText;
             document.getElementById("btnConvert").disabled = false;
@@ -99,7 +112,6 @@ document.addEventListener("DOMContentLoaded", function () {
         setTimeout(() => btnCopy.innerText = originalText, 2000);
     });
 
-    // Download Single SQL
     btnDownloadSql.addEventListener("click", () => {
         const blob = new Blob([currentSQL], { type: "text/sql" });
         const url = URL.createObjectURL(blob);
@@ -110,15 +122,14 @@ document.addEventListener("DOMContentLoaded", function () {
         URL.revokeObjectURL(url);
     });
 
-    // Download ZIP (SQL + Audit Report)
     btnDownloadZip.addEventListener("click", () => {
+        if (typeof JSZip === 'undefined') {
+            alert("Erro: A biblioteca JSZip não foi carregada no HTML.");
+            return;
+        }
         const zip = new JSZip();
-        
-        // Add files to ZIP
         zip.file(`${fileBaseName}_${fileDate}.sql`, currentSQL);
         zip.file(`${fileBaseName}_${fileDate}_Audit.txt`, currentAudit);
-        
-        // Generate and trigger download
         zip.generateAsync({ type: "blob" }).then(function (content) {
             const url = URL.createObjectURL(content);
             const a = document.createElement("a");
@@ -128,4 +139,60 @@ document.addEventListener("DOMContentLoaded", function () {
             URL.revokeObjectURL(url);
         });
     });
+
+   // Function to build the visual schema tree HTML
+function renderSchemaTree(schemaData) {
+    if (!schemaData) {
+        console.warn("Python did not send schema_data!");
+        return '<div class="alert alert-warning">Warning: No schema data received from server.</div>';
+    }
+
+    let html = '<ul class="list-unstyled mb-0">';
+    for (const [nodeId, table] of Object.entries(schemaData)) {
+        html += `
+            <li class="mb-3">
+                <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+                    <i class="bi bi-table"></i> 🗄️ ${table.table_name || 'UNKNOWN_TABLE'}
+                </div>
+                <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">
+        `;
+        
+        if (table.columns && Array.isArray(table.columns)) {
+            table.columns.forEach(col => {
+                if (!col.name || col.name.trim() === '') return;
+                
+                // NEW LOGIC: Cumulative icons instead of overwriting
+                let icons = ''; 
+                let badges = '';
+                
+                if (col.is_pk) { 
+                    icons += '🔑'; 
+                    badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
+                }
+                if (col.is_fk) { 
+                    icons += '🔗'; 
+                    badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
+                }
+                
+                // If it's a regular column (neither PK nor FK), use the page icon
+                if (!col.is_pk && !col.is_fk) {
+                    icons = '📄';
+                }
+
+                html += `
+                    <li class="mb-1">
+                        ${icons} <strong>${col.name}</strong> 
+                        <span class="text-muted">(${col.type || 'Unknown'})</span>
+                        ${badges}
+                    </li>
+                `;
+            });
+        } else {
+            html += `<li class="text-muted fst-italic">No columns defined</li>`;
+        }
+        html += `</ul></li>`;
+    }
+    html += '</ul>';
+    return html;
+}
 });

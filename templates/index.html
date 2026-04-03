@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>UML to SQL Engine - SAP Signavio</title>
+    <title>SAP Signavio UML to SQL</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -15,7 +15,7 @@
 
     <nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
         <div class="container-fluid container">
-            <span class="navbar-brand mb-0 h1">🛠️ SAP Signavio UML to SQL Engine (V3)</span>
+            <span class="navbar-brand mb-0 h1">SAP Signavio UML to SQL Engine</span>
         </div>
     </nav>
 
@@ -90,10 +90,12 @@
                                         table will use the parent's PK as its own PK/FK.</li>
                                     <li class="mb-2"><strong>Association Classes (N:M):</strong> Draw the N:M
                                         association line, create a class for the attributes, and link them using an
-                                        <span class="badge bg-light text-dark border">Annotation Edge</span>.</li>
+                                        <span class="badge bg-light text-dark border">Annotation Edge</span>.
+                                    </li>
                                     <li class="mb-3"><strong>Data Types:</strong> Ensure attributes have standard types
                                         (e.g., Integer, String, Date). Unrecognized types default to
-                                        <code>varchar(100)</code>.</li>
+                                        <code>varchar(100)</code>.
+                                    </li>
 
                                     <li class="pt-3 border-top" style="list-style-type: none; margin-left: -1rem;">
                                         <span class="text-danger fw-bold">⚠️ Strictly Avoid:</span>
@@ -113,9 +115,18 @@
 
             <div class="col-md-7">
                 <div class="card shadow-sm h-100">
-                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                        <span class="fw-bold">2. Generated SQL Output</span>
-                        <div>
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center p-0">
+                        <ul class="nav nav-tabs border-bottom-0 pt-2 px-2" id="outputTabs" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active fw-bold text-dark" id="tree-tab" data-bs-toggle="tab"
+                                    data-bs-target="#tree" type="button" role="tab">🌳 Schema Preview</button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link fw-bold text-dark" id="sql-tab" data-bs-toggle="tab"
+                                    data-bs-target="#sql" type="button" role="tab">📝 SQL Code</button>
+                            </li>
+                        </ul>
+                        <div class="pe-3 pb-1">
                             <button id="btnCopy" class="btn btn-sm btn-outline-secondary d-none">Copy SQL</button>
                             <button id="btnDownloadSql" class="btn btn-sm btn-outline-primary d-none">Download
                                 .sql</button>
@@ -123,9 +134,19 @@
                                 (.zip)</button>
                         </div>
                     </div>
-                    <div class="card-body p-0">
-                        <pre
-                            class="m-0"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML file...</code></pre>
+
+                    <div class="card-body p-0 tab-content h-100" id="outputTabsContent">
+
+                        <div class="tab-pane fade show active p-3 h-100" id="tree" role="tabpanel"
+                            style="overflow-y: auto; max-height: 75vh; background-color: #f8f9fa;">
+                            <div id="treeOutput" class="text-muted">Waiting for XML file...</div>
+                        </div>
+
+                        <div class="tab-pane fade h-100" id="sql" role="tabpanel">
+                            <pre
+                                class="m-0 h-100"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML file...</code></pre>
+                        </div>
+
                     </div>
                 </div>
             </div>

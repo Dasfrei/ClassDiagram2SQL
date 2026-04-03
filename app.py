@@ -66,7 +66,8 @@ def convert_xml():
                 'sql': sql_output,
                 'audit': audit_output,
                 'base_name': base_filename,
-                'compact_date': compact_date
+                'compact_date': compact_date,
+                'schema_data': processed_classes  # <--- NOVA LINHA: Enviamos a estrutura para a UI!
             })
             
         except ValueError as ve:

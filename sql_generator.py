@@ -160,5 +160,11 @@ def generate_audit_report(classes_dict, metadata):
 
     report_lines.append("\n==============================================================================")
     report_lines.append("END OF REPORT")
-    
-    return "\n".join(report_lines)
+
+def save_sql_file(sql_content, filename="database_schema.sql"):
+    """
+    Saves the final SQL buffer to a file on disk.
+    """
+    with open(filename, "w", encoding="utf-8") as f:
+        f.write(sql_content)
+    print(f"\n[SUCCESS] SQL script saved as: {filename}")
