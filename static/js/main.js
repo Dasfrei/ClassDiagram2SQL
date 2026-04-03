@@ -21,15 +21,59 @@ document.addEventListener("DOMContentLoaded", function () {
     let fileBaseName = "";
     let fileDate = "";
 
-    function updateFileDisplay() {
-        if (fileInput.files.length > 0) {
-            dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} <br><small class="text-success fw-bold">Ready to generate!</small>`;
-            dropZone.classList.add("file-selected");
-        } else {
-            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML here<br>or click to browse`;
-            dropZone.classList.remove("file-selected");
+    /**
+ * Updates the UI when a file is selected or changed.
+ * Resets previous results to ensure the user doesn't see stale data.
+ */
+function updateFileDisplay() {
+    if (fileInput.files.length > 0) {
+        // Update the drop zone text with the file name
+        dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} <br><small class="text-success fw-bold">Ready to generate!</small>`;
+        dropZone.classList.add("file-selected");
+
+        // --- PREVIOUS RESULTS CLEANUP ---
+        // Reset the output containers to their initial "waiting" state
+        if (treeOutput) {
+            treeOutput.innerHTML = "Waiting for generation...";
+            treeOutput.classList.add("text-muted");
         }
+        if (sqlOutput) {
+            sqlOutput.textContent = "Waiting for generation...";
+            sqlOutput.classList.add("text-muted");
+        }
+
+        // Hide action buttons until the new generation is successful
+        btnCopy.classList.add("d-none");
+        btnDownloadSql.classList.add("d-none");
+        btnDownloadZip.classList.add("d-none");
+        
+        // Hide any existing status alerts from previous attempts
+        statusArea.classList.add("d-none");
+
+    } else {
+        // Reset drop zone to default message if no file is present
+        dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML here<br>or click to browse`;
+        dropZone.classList.remove("file-selected");
     }
+}
+
+/**
+ * Event Listeners for File Selection
+ */
+
+// Handle file drop event
+dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        // This call now handles the full UI cleanup
+        updateFileDisplay(); 
+    }
+});
+
+// Handle manual file selection (click)
+fileInput.addEventListener("change", updateFileDisplay);
 
     dropZone.addEventListener("click", () => fileInput.click());
     dropZone.addEventListener("dragover", (e) => { e.preventDefault(); if (!dropZone.classList.contains("file-selected")) dropZone.classList.add("dragover"); });
