@@ -115,24 +115,28 @@
 
             <div class="col-md-7">
                 <div class="card shadow-sm h-100">
-                    <div class="card-header bg-white d-flex justify-content-between align-items-center p-0">
-                        <ul class="nav nav-tabs border-bottom-0 pt-2 px-2" id="outputTabs" role="tablist">
+                    <div
+                        class="card-header bg-light d-flex justify-content-between align-items-center p-3 border-bottom">
+
+                        <ul class="nav nav-pills bg-white border rounded p-1 shadow-sm" id="outputTabs" role="tablist">
                             <li class="nav-item" role="presentation">
-                                <button class="nav-link active fw-bold text-dark" id="tree-tab" data-bs-toggle="tab"
-                                    data-bs-target="#tree" type="button" role="tab">🌳 Schema Preview</button>
+                                <button class="nav-link active fw-bold px-4" id="tree-tab" data-bs-toggle="tab"
+                                    data-bs-target="#tree" type="button" role="tab">Schema Preview</button>
                             </li>
                             <li class="nav-item" role="presentation">
-                                <button class="nav-link fw-bold text-dark" id="sql-tab" data-bs-toggle="tab"
-                                    data-bs-target="#sql" type="button" role="tab">📝 SQL Code</button>
+                                <button class="nav-link fw-bold px-4" id="sql-tab" data-bs-toggle="tab"
+                                    data-bs-target="#sql" type="button" role="tab">SQL Code</button>
                             </li>
                         </ul>
-                        <div class="pe-3 pb-1">
-                            <button id="btnCopy" class="btn btn-sm btn-outline-secondary d-none">Copy SQL</button>
+
+                        <div class="d-flex gap-2">
+                            <button id="btnCopy" class="btn btn-sm btn-outline-primary d-none">Copy SQL</button>
                             <button id="btnDownloadSql" class="btn btn-sm btn-outline-primary d-none">Download
                                 .sql</button>
-                            <button id="btnDownloadZip" class="btn btn-sm btn-success d-none">Download All
+                            <button id="btnDownloadZip" class="btn btn-sm btn-success d-none">Download SQL + Audit
                                 (.zip)</button>
                         </div>
+
                     </div>
 
                     <div class="card-body p-0 tab-content h-100" id="outputTabsContent">

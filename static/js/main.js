@@ -184,7 +184,7 @@ fileInput.addEventListener("change", updateFileDisplay);
         });
     });
 
-   // Function to build the visual schema tree HTML
+// Function to build the visual schema tree HTML (Text-only, no icons)
 function renderSchemaTree(schemaData) {
     if (!schemaData) {
         console.warn("Python did not send schema_data!");
@@ -193,10 +193,12 @@ function renderSchemaTree(schemaData) {
 
     let html = '<ul class="list-unstyled mb-0">';
     for (const [nodeId, table] of Object.entries(schemaData)) {
+        
+        // Removido o ícone da pasta/tabela 🗄️ e mantido apenas o Nome
         html += `
             <li class="mb-3">
                 <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
-                    <i class="bi bi-table"></i> 🗄️ ${table.table_name || 'UNKNOWN_TABLE'}
+                    ${table.table_name || 'UNKNOWN_TABLE'}
                 </div>
                 <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">
         `;
@@ -205,27 +207,23 @@ function renderSchemaTree(schemaData) {
             table.columns.forEach(col => {
                 if (!col.name || col.name.trim() === '') return;
                 
-                // NEW LOGIC: Cumulative icons instead of overwriting
-                let icons = ''; 
+                // Mantemos APENAS as badges (etiquetas coloridas) para destaque
                 let badges = '';
                 
                 if (col.is_pk) { 
-                    icons += '🔑'; 
                     badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
                 }
                 if (col.is_fk) { 
-                    icons += '🔗'; 
                     badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
                 }
-                
-                // If it's a regular column (neither PK nor FK), use the page icon
-                if (!col.is_pk && !col.is_fk) {
-                    icons = '📄';
+                if (col.is_unique) { 
+                    badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>'; 
                 }
 
+                // Removida a variável dos emojis antes do nome da coluna
                 html += `
                     <li class="mb-1">
-                        ${icons} <strong>${col.name}</strong> 
+                        <strong>${col.name}</strong> 
                         <span class="text-muted">(${col.type || 'Unknown'})</span>
                         ${badges}
                     </li>

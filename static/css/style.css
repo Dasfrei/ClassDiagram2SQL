@@ -35,3 +35,19 @@
     font-size: 14px;
     border-radius: 0 0 5px 5px;
 }
+
+/* Controlo de cores das abas (Tabs) */
+.nav-pills .nav-link {
+    color: #495057; /* Cor cinzenta/escura para a aba inativa */
+    transition: all 0.2s ease-in-out;
+}
+
+/* O hover aplica-se APENAS às abas que NÃO estão ativas */
+.nav-pills .nav-link:not(.active):hover {
+    background-color: #e9ecef; /* Ligeiro fundo cinza ao passar o rato */
+    color: #212529; /* Fica um pouco mais escuro para maior contraste */
+}
+
+.nav-pills .nav-link.active {
+    color: #ffffff !important; /* Letra totalmente branca na aba ativa (fundo azul) */
+}
