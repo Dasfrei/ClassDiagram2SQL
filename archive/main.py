@@ -14,7 +14,7 @@ from parser_xml import parse_simple, parse_relationships
 import validator
 
 # Import Visuals & Debugging (The Presenter)
-from display_utils import print_text_report, export_to_json
+from archive.display_utils import print_text_report, export_to_json
 
 # Import Phase 2 (The Brain)
 from rules_engine import apply_relational_rules
