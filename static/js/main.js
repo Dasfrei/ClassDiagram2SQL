@@ -34,7 +34,7 @@ document.addEventListener("DOMContentLoaded", function () {
     function updateFileDisplay() {
         if (fileInput.files.length > 0) {
             // Update the drop zone text with the file name
-            dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} <br><small class="text-success fw-bold">Ready to generate!</small>`;
+            dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} </small>`;
             dropZone.classList.add("file-selected");
 
             // --- PREVIOUS RESULTS CLEANUP ---
@@ -104,7 +104,16 @@ document.addEventListener("DOMContentLoaded", function () {
             const data = await response.json();
 
             if (response.ok) {
-                showStatus("success", "Validation Successful!", "The diagram complies with all structural rules. Files generated successfully.");
+                if (data.warnings && data.warnings.length > 0) {
+                    let warningsHtml = "The model was structurally sound, but the system made auto-corrections:<br><ul class='mt-2 mb-0 ps-3'>";
+                    data.warnings.forEach(w => {
+                        warningsHtml += `<li><small>${w}</small></li>`;
+                    });
+                    warningsHtml += "</ul>";
+                    showStatus("warning", "Validation Successful (with Auto-Corrections) ⚠️", warningsHtml);
+                } else {
+                    showStatus("success", "Validation Successful! ✅", "The diagram complies with all structural rules. Files generated perfectly.");
+                }
                 
                 currentSQL = data.sql;
                 currentAudit = data.audit;
@@ -145,10 +154,14 @@ document.addEventListener("DOMContentLoaded", function () {
      * Helper to show alert messages
      */
     function showStatus(type, title, message) {
-        statusArea.classList.remove("d-none", "alert-danger", "alert-success");
-        statusArea.classList.add(type === "error" ? "alert-danger" : "alert-success");
+        statusArea.classList.remove("d-none", "alert-danger", "alert-success", "alert-warning");
+        
+        if (type === "error") statusArea.classList.add("alert-danger");
+        else if (type === "warning") statusArea.classList.add("alert-warning");
+        else statusArea.classList.add("alert-success");
+        
         statusTitle.innerText = title;
-        statusMessage.innerHTML = message.replace(/\n/g, '<br>');
+        statusMessage.innerHTML = message;
     }
 
     // --- Action Button Listeners ---

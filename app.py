@@ -56,18 +56,19 @@ def convert_xml():
             }
             
             # Generate both outputs
-            sql_output = sql_generator.generate_sql(processed_classes, metadata)
-            audit_output = sql_generator.generate_audit_report(processed_classes, metadata)
+            sql_code = sql_generator.generate_sql(classes_dict, metadata)
+            audit_text, all_warnings = sql_generator.generate_audit_report(classes_dict, metadata)
             
             os.remove(filepath)
             
             # Send everything to the frontend
             return jsonify({
-                'sql': sql_output,
-                'audit': audit_output,
+                'sql': sql_code,
+                'audit': audit_text,
                 'base_name': base_filename,
                 'compact_date': compact_date,
-                'schema_data': processed_classes  # <--- NOVA LINHA: Enviamos a estrutura para a UI!
+                'schema_data': processed_classes,
+                "warnings": all_warnings
             })
             
         except ValueError as ve:
