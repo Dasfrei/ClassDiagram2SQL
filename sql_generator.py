@@ -56,9 +56,10 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
             raw_type = str(col['type']).lower()
             
             # ------------------------------------------------------------------
-            # NEW: Professional Data Type Mapping using dialects.py
+            # Professional Data Type Mapping using dialects.py
             # ------------------------------------------------------------------
             sql_type = resolve_sql_type(raw_type, dialect)
+            col['resolved_type'] = sql_type.upper()
 
             unique_attr = " unique" if col.get('is_unique') else ""
             

@@ -20,19 +20,28 @@ def index():
 
 @app.route('/convert', methods=['POST'])
 def convert_xml():
+    # Check if the file is present in the request
     if 'file' not in request.files:
         return jsonify({'error': 'No file received.'}), 400
         
     file = request.files['file']
     
+    # Check if the filename is empty
     if file.filename == '':
         return jsonify({'error': 'Empty file name.'}), 400
 
+    # Validate file extension
     if file and file.filename.endswith('.xml'):
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
         file.save(filepath)
         
         try:
+            # ---------------------------------------------------------
+            # NEW: Capture the dialect selected by the user in the frontend
+            # Defaults to 'ansi' if nothing is provided
+            # ---------------------------------------------------------
+            chosen_dialect = request.form.get('dialect', 'ansi')
+            
             # 1. PARSE
             classes_dict = parser_xml.parse_simple(filepath)
             relationships_list = parser_xml.parse_relationships(filepath)
@@ -49,26 +58,31 @@ def convert_xml():
             compact_date = now.strftime("%Y%m%d")
             base_filename = os.path.splitext(file.filename)[0] # Removes .xml
             
+            # Build metadata dictionary to pass to the generator
             metadata = {
                 "filename": file.filename,
                 "timestamp": readable_time,
                 "warnings": warnings_list
             }
             
-            # Generate both outputs
-            sql_code = sql_generator.generate_sql(classes_dict, metadata)
-            audit_text, all_warnings = sql_generator.generate_audit_report(classes_dict, metadata)
+            # 4. GENERATE OUTPUTS
+            # Pass the chosen dialect to the SQL generator!
+            sql_code = sql_generator.generate_sql(classes_dict, metadata, dialect=chosen_dialect)
             
+            # Generate the audit report string
+            audit_text = sql_generator.generate_audit_report(classes_dict, metadata)
+            
+            # Clean up the uploaded file from the server
             os.remove(filepath)
             
-            # Send everything to the frontend
+            # Send everything back to the frontend (main.js expects this JSON)
             return jsonify({
                 'sql': sql_code,
                 'audit': audit_text,
                 'base_name': base_filename,
                 'compact_date': compact_date,
                 'schema_data': processed_classes,
-                "warnings": all_warnings
+                'warnings': warnings_list
             })
             
         except ValueError as ve:

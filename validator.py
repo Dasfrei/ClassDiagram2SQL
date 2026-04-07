@@ -26,14 +26,29 @@ def validate_model(classes_dict, relationships_list):
         if name in seen_classes:
             raise ValueError(
                 f"Modeling Error: The class name '{name}' is duplicated. "
-
-                
                 "Database table names must be strictly unique globally."
             )
         seen_classes.add(name)
 
     # 3. Validate Data Types & Handle Missing Types (Soft Warning)
-    valid_types = ['string', 'integer', 'int', 'double', 'decimal', 'boolean', 'date', 'enum', 'varchar']
+    # UPDATED: Added 'text', 'timestamp', 'time', and 'float' to prevent false-positive warnings
+    valid_types = [
+        # Strings & Text
+        'string', 'varchar', 'char', 'nchar', 'nvarchar', 'text', 'tinytext', 'mediumtext', 'longtext', 'clob',
+        # Integers
+        'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint',
+        # Decimals & Floating Point
+        'double', 'decimal', 'numeric', 'float', 'real',
+        # Logical
+        'boolean', 'bool',
+        # Date & Time
+        'date', 'datetime', 'timestamp', 'time', 'year', 'interval',
+        # Binary & Large Objects
+        'blob', 'tinyblob', 'mediumblob', 'longblob', 'binary', 'varbinary',
+        # Modern & Special
+        'enum', 'set', 'json', 'uuid'
+    ]
+    
     for node_id, data in classes_dict.items():
         c_name = data['table_name'].upper()
         seen_attrs = set()
@@ -47,12 +62,14 @@ def validate_model(classes_dict, relationships_list):
             seen_attrs.add(attr_name)
             
             raw_type = str(col.get('type', '')).lower()
+            
+            # If the provided type is not in our allowed list, fallback to varchar(255)
             if not any(v in raw_type for v in valid_types):
                 original_type = col.get('type', 'Missing/Empty')
-                col['type'] = 'varchar(100)' # Automatic mutation for SQL safety
+                col['type'] = 'varchar(255)' # Automatic mutation for SQL safety
                 warnings_list.append(
                     f"[Type Fallback] In Table '{c_name}', the attribute '{attr_name}' had an unrecognized type ('{original_type}'). "
-                    "Justification: System auto-converted to 'varchar(100)' to ensure SQL compatibility."
+                    "Justification: System auto-converted to 'varchar(255)' to ensure SQL compatibility."
                 )
 
     # 4. Validate Dangling Relationships (Floating Lines)
@@ -78,7 +95,6 @@ def validate_model(classes_dict, relationships_list):
     for rel in relationships_list:
         rel_type = rel.get('type')
         if rel_type and rel_type not in sql_supported_types:
-            # Create a clean list for the message
             supported_str = ", ".join([f"'{t}'" for t in sql_supported_types])
             
             raise ValueError(
@@ -88,14 +104,6 @@ def validate_model(classes_dict, relationships_list):
                 "You must use an 'Annotation Edge' to link an association line to its attribute class. "
                 f"\n\nAction: Please replace '{rel_type}' with 'Undirected Association' "
                 "if you intended to create a standard Foreign Key relationship."
-            )
-        
-    for rel in relationships_list:
-        rel_type = rel.get('type')
-        if rel_type and rel_type not in sql_supported_types:
-            raise ValueError(
-                f"Modeling Error: The relationship type '{rel_type}' is not supported for SQL generation. "
-                "Relational databases require structural links (Associations or Generalizations) to create Foreign Keys."
             )
 
     # 6. Validate Isolated Classes (The "Documento/Bibliografia" Rule)
