@@ -1,4 +1,5 @@
 document.addEventListener("DOMContentLoaded", function () {
+    // --- UI Elements ---
     const dropZone = document.getElementById("dropZone");
     const fileInput = document.getElementById("xmlFile");
     const dropText = document.getElementById("dropText");
@@ -9,78 +10,80 @@ document.addEventListener("DOMContentLoaded", function () {
     const statusMessage = document.getElementById("statusMessage");
     
     const sqlOutput = document.getElementById("sqlOutput");
-    const treeOutput = document.getElementById("treeOutput"); // Selecionar a árvore
+    const treeOutput = document.getElementById("treeOutput");
     
-    // Botões
+    // --- Search Elements ---
+    const searchContainer = document.getElementById("searchContainer");
+    const schemaSearch = document.getElementById("schemaSearch");
+
+    // --- Action Buttons ---
     const btnCopy = document.getElementById("btnCopy");
     const btnDownloadSql = document.getElementById("btnDownloadSql");
     const btnDownloadZip = document.getElementById("btnDownloadZip");
 
+    // --- State Variables ---
     let currentSQL = ""; 
     let currentAudit = "";
     let fileBaseName = "";
     let fileDate = "";
 
     /**
- * Updates the UI when a file is selected or changed.
- * Resets previous results to ensure the user doesn't see stale data.
- */
-function updateFileDisplay() {
-    if (fileInput.files.length > 0) {
-        // Update the drop zone text with the file name
-        dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} <br><small class="text-success fw-bold">Ready to generate!</small>`;
-        dropZone.classList.add("file-selected");
+     * Updates the UI when a file is selected or changed.
+     * Resets previous results to ensure the user doesn't see stale data.
+     */
+    function updateFileDisplay() {
+        if (fileInput.files.length > 0) {
+            // Update the drop zone text with the file name
+            dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} </small>`;
+            dropZone.classList.add("file-selected");
 
-        // --- PREVIOUS RESULTS CLEANUP ---
-        // Reset the output containers to their initial "waiting" state
-        if (treeOutput) {
-            treeOutput.innerHTML = "Waiting for generation...";
-            treeOutput.classList.add("text-muted");
+            // --- PREVIOUS RESULTS CLEANUP ---
+            if (treeOutput) {
+                treeOutput.innerHTML = "Waiting for generation...";
+                treeOutput.classList.add("text-muted");
+            }
+            if (sqlOutput) {
+                sqlOutput.textContent = "Waiting for generation...";
+                sqlOutput.classList.add("text-muted");
+            }
+
+            // Hide action buttons until the new generation is successful
+            btnCopy.classList.add("d-none");
+            btnDownloadSql.classList.add("d-none");
+            btnDownloadZip.classList.add("d-none");
+            
+            // Hide existing status alerts
+            statusArea.classList.add("d-none");
+
+            // Hide and clear the search bar
+            if (searchContainer) searchContainer.classList.add("d-none");
+            if (schemaSearch) schemaSearch.value = "";
+
+        } else {
+            // Reset drop zone to default message if no file is present
+            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML here<br>or click to browse`;
+            dropZone.classList.remove("file-selected");
         }
-        if (sqlOutput) {
-            sqlOutput.textContent = "Waiting for generation...";
-            sqlOutput.classList.add("text-muted");
-        }
-
-        // Hide action buttons until the new generation is successful
-        btnCopy.classList.add("d-none");
-        btnDownloadSql.classList.add("d-none");
-        btnDownloadZip.classList.add("d-none");
-        
-        // Hide any existing status alerts from previous attempts
-        statusArea.classList.add("d-none");
-
-    } else {
-        // Reset drop zone to default message if no file is present
-        dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML here<br>or click to browse`;
-        dropZone.classList.remove("file-selected");
     }
-}
 
-/**
- * Event Listeners for File Selection
- */
-
-// Handle file drop event
-dropZone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dropZone.classList.remove("dragover");
-    if (e.dataTransfer.files.length) {
-        fileInput.files = e.dataTransfer.files;
-        // This call now handles the full UI cleanup
-        updateFileDisplay(); 
-    }
-});
-
-// Handle manual file selection (click)
-fileInput.addEventListener("change", updateFileDisplay);
-
+    // --- Event Listeners for File Selection ---
     dropZone.addEventListener("click", () => fileInput.click());
-    dropZone.addEventListener("dragover", (e) => { e.preventDefault(); if (!dropZone.classList.contains("file-selected")) dropZone.classList.add("dragover"); });
+    dropZone.addEventListener("dragover", (e) => { 
+        e.preventDefault(); 
+        if (!dropZone.classList.contains("file-selected")) dropZone.classList.add("dragover"); 
+    });
     dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
-    dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; updateFileDisplay(); } });
+    dropZone.addEventListener("drop", (e) => { 
+        e.preventDefault(); 
+        dropZone.classList.remove("dragover"); 
+        if (e.dataTransfer.files.length) { 
+            fileInput.files = e.dataTransfer.files; 
+            updateFileDisplay(); 
+        } 
+    });
     fileInput.addEventListener("change", updateFileDisplay);
 
+    // --- Form Submission (API Call) ---
     uploadForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (!fileInput.files.length) {
@@ -91,37 +94,45 @@ fileInput.addEventListener("change", updateFileDisplay);
         const formData = new FormData();
         formData.append("file", fileInput.files[0]);
 
-        const originalBtnText = document.getElementById("btnConvert").innerText;
-        document.getElementById("btnConvert").innerText = "Processing...";
-        document.getElementById("btnConvert").disabled = true;
+        const btnConvert = document.getElementById("btnConvert");
+        const originalBtnText = btnConvert.innerText;
+        btnConvert.innerText = "Processing...";
+        btnConvert.disabled = true;
 
         try {
-            console.log("A enviar pedido para o Python...");
             const response = await fetch('/convert', { method: 'POST', body: formData });
             const data = await response.json();
 
             if (response.ok) {
-                console.log("Resposta 200 OK recebida do Python. A atualizar UI...");
-                showStatus("success", "Validation Successful!", "The diagram complies with all structural rules. Files generated successfully.");
+                if (data.warnings && data.warnings.length > 0) {
+                    let warningsHtml = "The model was structurally sound, but the system made auto-corrections:<br><ul class='mt-2 mb-0 ps-3'>";
+                    data.warnings.forEach(w => {
+                        warningsHtml += `<li><small>${w}</small></li>`;
+                    });
+                    warningsHtml += "</ul>";
+                    showStatus("warning", "Validation Successful (with Auto-Corrections) ⚠️", warningsHtml);
+                } else {
+                    showStatus("success", "Validation Successful! ✅", "The diagram complies with all structural rules. Files generated perfectly.");
+                }
                 
                 currentSQL = data.sql;
                 currentAudit = data.audit;
                 fileBaseName = data.base_name;
                 fileDate = data.compact_date;
 
-                // 1. Atualizar SQL
+                // 1. Update SQL Tab
                 sqlOutput.textContent = currentSQL;
                 sqlOutput.classList.remove("text-muted");
                 
-                // 2. Atualizar Árvore (Verifica se o elemento HTML existe)
+                // 2. Update Tree Tab
                 if (treeOutput) {
                     treeOutput.innerHTML = renderSchemaTree(data.schema_data);
                     treeOutput.classList.remove("text-muted");
-                    console.log("Árvore desenhada com sucesso!");
-                } else {
-                    console.error("ERRO HTML: Não encontrei a div com id='treeOutput'");
+                    // Show the search bar now that we have data
+                    if (searchContainer) searchContainer.classList.remove("d-none");
                 }
 
+                // 3. Show Action Buttons
                 btnCopy.classList.remove("d-none");
                 btnDownloadSql.classList.remove("d-none");
                 btnDownloadZip.classList.remove("d-none");
@@ -129,26 +140,31 @@ fileInput.addEventListener("change", updateFileDisplay);
                 showStatus("error", "Modeling Error Detected", data.error);
                 sqlOutput.textContent = "-- SQL generation aborted due to modeling constraints.\n-- Check the error message above and fix your diagram in SAP Signavio.";
                 sqlOutput.classList.add("text-muted");
-                btnCopy.classList.add("d-none");
-                btnDownloadSql.classList.add("d-none");
-                btnDownloadZip.classList.add("d-none");
             }
         } catch (error) {
-            console.error("CRASH NO JAVASCRIPT:", error);
+            console.error("Browser Error:", error);
             showStatus("error", "System Error", `An error occurred in the browser: ${error.message}`);
         } finally {
-            document.getElementById("btnConvert").innerText = originalBtnText;
-            document.getElementById("btnConvert").disabled = false;
+            btnConvert.innerText = originalBtnText;
+            btnConvert.disabled = false;
         }
     });
 
+    /**
+     * Helper to show alert messages
+     */
     function showStatus(type, title, message) {
-        statusArea.classList.remove("d-none", "alert-danger", "alert-success");
-        statusArea.classList.add(type === "error" ? "alert-danger" : "alert-success");
+        statusArea.classList.remove("d-none", "alert-danger", "alert-success", "alert-warning");
+        
+        if (type === "error") statusArea.classList.add("alert-danger");
+        else if (type === "warning") statusArea.classList.add("alert-warning");
+        else statusArea.classList.add("alert-success");
+        
         statusTitle.innerText = title;
-        statusMessage.innerHTML = message.replace(/\n/g, '<br>');
+        statusMessage.innerHTML = message;
     }
 
+    // --- Action Button Listeners ---
     btnCopy.addEventListener("click", () => {
         navigator.clipboard.writeText(currentSQL);
         const originalText = btnCopy.innerText;
@@ -168,7 +184,7 @@ fileInput.addEventListener("change", updateFileDisplay);
 
     btnDownloadZip.addEventListener("click", () => {
         if (typeof JSZip === 'undefined') {
-            alert("Erro: A biblioteca JSZip não foi carregada no HTML.");
+            alert("Error: JSZip library is not loaded.");
             return;
         }
         const zip = new JSZip();
@@ -184,57 +200,74 @@ fileInput.addEventListener("change", updateFileDisplay);
         });
     });
 
-// Function to build the visual schema tree HTML (Text-only, no icons)
-function renderSchemaTree(schemaData) {
-    if (!schemaData) {
-        console.warn("Python did not send schema_data!");
-        return '<div class="alert alert-warning">Warning: No schema data received from server.</div>';
-    }
-
-    let html = '<ul class="list-unstyled mb-0">';
-    for (const [nodeId, table] of Object.entries(schemaData)) {
-        
-        // Removido o ícone da pasta/tabela 🗄️ e mantido apenas o Nome
-        html += `
-            <li class="mb-3">
-                <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
-                    ${table.table_name || 'UNKNOWN_TABLE'}
-                </div>
-                <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">
-        `;
-        
-        if (table.columns && Array.isArray(table.columns)) {
-            table.columns.forEach(col => {
-                if (!col.name || col.name.trim() === '') return;
-                
-                // Mantemos APENAS as badges (etiquetas coloridas) para destaque
-                let badges = '';
-                
-                if (col.is_pk) { 
-                    badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
-                }
-                if (col.is_fk) { 
-                    badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
-                }
-                if (col.is_unique) { 
-                    badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>'; 
-                }
-
-                // Removida a variável dos emojis antes do nome da coluna
-                html += `
-                    <li class="mb-1">
-                        <strong>${col.name}</strong> 
-                        <span class="text-muted">(${col.type || 'Unknown'})</span>
-                        ${badges}
-                    </li>
-                `;
-            });
-        } else {
-            html += `<li class="text-muted fst-italic">No columns defined</li>`;
+    /**
+     * Function to build the visual schema tree HTML (Text-only, no icons)
+     */
+    function renderSchemaTree(schemaData) {
+        if (!schemaData) {
+            return '<div class="alert alert-warning">Warning: No schema data received from server.</div>';
         }
-        html += `</ul></li>`;
+
+        let html = '<ul class="list-unstyled mb-0">';
+        for (const [nodeId, table] of Object.entries(schemaData)) {
+            
+            // Added 'schema-table-item' class for the search filter logic
+            html += `
+                <li class="mb-4 schema-table-item">
+                    <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+                        ${table.table_name || 'UNKNOWN_TABLE'}
+                    </div>
+                    <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">
+            `;
+            
+            if (table.columns && Array.isArray(table.columns)) {
+                table.columns.forEach(col => {
+                    if (!col.name || col.name.trim() === '') return;
+                    
+                    let badges = '';
+                    if (col.is_pk) badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
+                    if (col.is_fk) badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
+                    if (col.is_unique) badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>'; 
+
+                    html += `
+                        <li class="mb-1">
+                            <strong>${col.name}</strong> 
+                            <span class="text-muted">(${col.type || 'Unknown'})</span>
+                            ${badges}
+                        </li>
+                    `;
+                });
+            } else {
+                html += `<li class="text-muted fst-italic">No columns defined</li>`;
+            }
+            html += `</ul></li>`;
+        }
+        html += '</ul>';
+        return html;
     }
-    html += '</ul>';
-    return html;
-}
+
+    /**
+     * Search Engine Logic for the Schema Tree
+     */
+    if (schemaSearch) {
+        schemaSearch.addEventListener("input", function(e) {
+            // Convert search term to lowercase for case-insensitive matching
+            const searchTerm = e.target.value.toLowerCase();
+            
+            // Get all generated table blocks
+            const tableItems = document.querySelectorAll(".schema-table-item");
+
+            tableItems.forEach(item => {
+                // Get the entire text content of the table (including column names)
+                const textContent = item.textContent.toLowerCase();
+                
+                // If the text contains the search term, show the table block. Otherwise, hide it.
+                if (textContent.includes(searchTerm)) {
+                    item.style.display = ""; 
+                } else {
+                    item.style.display = "none"; 
+                }
+            });
+        });
+    }
 });

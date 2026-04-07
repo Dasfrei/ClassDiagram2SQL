@@ -120,17 +120,99 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
 
     return "\n".join(sql_lines)
 
+def get_sql_type(raw_type):
+    """ Helper to map UML raw types to SQL types for the Audit Report """
+    raw_type = str(raw_type).lower()
+    if "string" in raw_type or "varchar" in raw_type: return "varchar(255)"
+    elif "int" in raw_type or "integer" in raw_type: return "integer"
+    elif "double" in raw_type or "decimal" in raw_type: return "numeric(10,2)"
+    elif "boolean" in raw_type: return "boolean"
+    elif "date" in raw_type: return "date"
+    elif "enum" in raw_type: return "varchar(50)"
+    else: return "varchar(255)"
+
 def generate_audit_report(classes_dict, metadata):
     """
-    Generates a detailed text report with statistics, warnings, and the data dictionary.
+    Generates a detailed text report with advanced statistics, warnings, and the data dictionary.
     """
-    # Calculate Statistics
     total_tables = len(classes_dict)
-    total_columns = sum(len(data.get('columns', [])) for data in classes_dict.values())
-    avg_columns = round(total_columns / total_tables, 1) if total_tables > 0 else 0
-    total_fks = sum(1 for data in classes_dict.values() for col in data.get('columns', []) if col.get('is_fk'))
-    total_unique = sum(1 for data in classes_dict.values() for col in data.get('columns', []) if col.get('is_unique'))
     
+    # ---------------------------------------------------------
+    # 1. ADVANCED METRICS TRACKERS
+    # ---------------------------------------------------------
+    total_columns = 0
+    total_fks = 0
+    total_unique = 0
+    recursive_fks = 0
+    natural_pks = 0
+    artificial_pks = 0
+    inheritance_chains = 0
+    junction_tables = 0
+    injected_pk_warnings = []
+    
+    type_counts = {
+        "Text/String": 0,
+        "Integer": 0,
+        "Decimal/Numeric": 0,
+        "Date/Time": 0,
+        "Boolean": 0
+    }
+
+    # ---------------------------------------------------------
+    # 2. CALCULATE METRICS
+    # ---------------------------------------------------------
+    for node_id, data in classes_dict.items():
+        table_name = data['table_name'].upper().strip()
+        cols = data.get('columns', [])
+        
+        # Artificial vs Natural PKs Check
+        pk_cols = [c for c in cols if c.get('is_pk')]
+        if not pk_cols:
+            artificial_pks += 1
+            injected_pk_warnings.append(f"(!) [Auto-Correction] Table '{table_name}' had no Primary Key. System injected '{table_name}_ID (integer)'.")
+            total_columns += 1
+            type_counts["Integer"] += 1  # Injected PKs are integers
+        else:
+            natural_pks += 1
+            
+        pk_fk_count = 0
+        
+        for col in cols:
+            if not col['name'].strip(): continue
+            total_columns += 1
+            
+            # Recursive FKs Check
+            if col.get('is_fk'):
+                total_fks += 1
+                if col.get('references_table', '').upper() == table_name:
+                    recursive_fks += 1
+                    
+            if col.get('is_unique'):
+                total_unique += 1
+                
+            # Inheritance vs Junction Check
+            if col.get('is_pk') and col.get('is_fk'):
+                pk_fk_count += 1
+                
+            # Data Type Profiling
+            sql_type = get_sql_type(col.get('type', ''))
+            if "varchar" in sql_type: type_counts["Text/String"] += 1
+            elif "integer" in sql_type: type_counts["Integer"] += 1
+            elif "numeric" in sql_type: type_counts["Decimal/Numeric"] += 1
+            elif "date" in sql_type: type_counts["Date/Time"] += 1
+            elif "boolean" in sql_type: type_counts["Boolean"] += 1
+
+        # Heuristic for Structural Complexity
+        if pk_fk_count == 1:
+            inheritance_chains += 1
+        elif pk_fk_count >= 2:
+            junction_tables += 1
+
+    avg_columns = round(total_columns / total_tables, 1) if total_tables > 0 else 0
+
+    # ---------------------------------------------------------
+    # 3. BUILD REPORT LINES
+    # ---------------------------------------------------------
     report_lines = []
     report_lines.append("==============================================================================")
     report_lines.append("                    AUDIT REPORT & GENERATION SUMMARY                        ")
@@ -141,21 +223,44 @@ def generate_audit_report(classes_dict, metadata):
     report_lines.append("==============================================================================\n")
     
     report_lines.append("[1. EXECUTIVE SUMMARY]")
-    report_lines.append(f"- Tables Created     : {total_tables}")
-    report_lines.append(f"- Total Columns      : {total_columns} (Avg: {avg_columns} per table)")
-    report_lines.append(f"- Foreign Keys       : {total_fks}")
-    report_lines.append(f"- Unique Constraints : {total_unique} (1:1 Relationships)\n")
+    report_lines.append(f"- Tables Created              : {total_tables}")
+    report_lines.append(f"- Total Columns               : {total_columns} (Avg: {avg_columns} per table)")
+    report_lines.append(f"- Foreign Keys                : {total_fks}")
+    report_lines.append(f"- Unique Constraints          : {total_unique} (1:1 Relationships)")
+    report_lines.append(f"- Recursive Relationships     : {recursive_fks}")
+    report_lines.append(f"- Primary Keys Source         : {natural_pks} Natural vs {artificial_pks} Artificial (Injected)")
+    report_lines.append(f"- Inheritance Chains Resolved : {inheritance_chains}")
+    report_lines.append(f"- Junction Tables (N:M)       : {junction_tables}\n")
+    
+    report_lines.append("[2. DATA TYPE PROFILING]")
+    for t_name, count in sorted(type_counts.items(), key=lambda x: x[1], reverse=True):
+        if count > 0:
+            report_lines.append(f"- {t_name.ljust(15)} : {count} columns")
+    report_lines.append("\n")
 
+    report_lines.append("[3. VALIDATION WARNINGS & FALLBACKS]")
     warnings = metadata.get('warnings', [])
-    if warnings:
-        report_lines.append("[2. VALIDATION WARNINGS & FALLBACKS]")
-        for w in warnings:
-            report_lines.append(f"(!) {w}")
-        report_lines.append("\n")
+    all_warnings = warnings + injected_pk_warnings  # Combina os warnings do parser com os do gerador
+    
+    if all_warnings:
+        for w in all_warnings:
+            report_lines.append(f"{w}")
+    else:
+        report_lines.append("    Status: PASSED WITH NO WARNINGS")
+        report_lines.append("    No automatic interventions were necessary.")
+        report_lines.append("    The UML diagram was perfectly structured.")
+    report_lines.append("\n")
         
-    report_lines.append("[3. DATA DICTIONARY BLUEPRINT]")
+    report_lines.append("[4. DATA DICTIONARY BLUEPRINT]")
     for node_id, data in classes_dict.items():
-        report_lines.append(f"\nTABLE: {data['table_name'].upper()}")
+        table_name = data['table_name'].upper().strip()
+        report_lines.append(f"\nTABLE: {table_name}")
+        
+        # Garante que a PK injetada aparece no dicionário também
+        pk_cols = [c for c in data.get('columns', []) if c.get('is_pk')]
+        if not pk_cols:
+             report_lines.append(f"  - {table_name}_ID (injected > integer) [PK]")
+             
         for col in data['columns']:
             if not col['name'].strip(): continue
             flags = []
@@ -164,13 +269,18 @@ def generate_audit_report(classes_dict, metadata):
             if col.get('is_unique'): flags.append("UNIQUE")
             
             flag_str = f" [{', '.join(flags)}]" if flags else ""
-            report_lines.append(f"  - {col['name'].upper()} ({col['type']}){flag_str}")
+            raw_type = str(col.get('type', 'Unknown'))
+            sql_type = get_sql_type(raw_type)
+            
+            report_lines.append(f"  - {col['name'].upper()} ({raw_type} > {sql_type}){flag_str}")
 
     report_lines.append("\n==============================================================================")
     report_lines.append("END OF REPORT")
     
     # Return the generated string to be printed or saved
     return "\n".join(report_lines)
+
+    return "\n".join(report_lines), all_warnings
 
 def save_sql_file(sql_content, filename="database_schema.sql"):
     """
