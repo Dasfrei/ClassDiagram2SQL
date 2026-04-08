@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 import os
 import datetime
+from werkzeug.utils import secure_filename  # NEW: Security import to prevent Path Traversal
 
 # Import custom modules
 import parser_xml
@@ -29,7 +30,10 @@ def convert_xml():
 
     # Validate file extension (Strictly Signavio XML)
     if file and file.filename.lower().endswith('.xml'):
-        filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
+        
+        # 1. SECURITY: Sanitize the filename to prevent Path Traversal attacks
+        safe_filename = secure_filename(file.filename)
+        filepath = os.path.join(app.config['UPLOAD_FOLDER'], safe_filename)
         file.save(filepath)
         
         try:
@@ -49,10 +53,10 @@ def convert_xml():
             now = datetime.datetime.now().astimezone()
             readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
             compact_date = now.strftime("%Y%m%d")
-            base_filename = os.path.splitext(file.filename)[0] 
+            base_filename = os.path.splitext(safe_filename)[0] # Use the sanitized name for the output files
             
             metadata = {
-                "filename": file.filename,
+                "filename": file.filename, # Keep the original name just for the SQL header comment
                 "timestamp": readable_time,
                 "warnings": warnings_list
             }
@@ -60,8 +64,6 @@ def convert_xml():
             # 4. GENERATE OUTPUTS
             sql_code = sql_generator.generate_sql(classes_dict, metadata, dialect=chosen_dialect)
             audit_text = sql_generator.generate_audit_report(classes_dict, metadata)
-            
-            os.remove(filepath)
             
             return jsonify({
                 'sql': sql_code,
@@ -73,14 +75,16 @@ def convert_xml():
             })
             
         except ValueError as ve:
-            if os.path.exists(filepath):
-                os.remove(filepath)
             return jsonify({'error': str(ve)}), 400
             
         except Exception as e:
+            return jsonify({'error': f"Internal server error: {str(e)}"}), 500
+            
+        finally:
+            # 2. CLEANUP: The file is deleted regardless of success or failure!
+            # This replaces the need to scatter os.remove() throughout the try/except blocks.
             if os.path.exists(filepath):
                 os.remove(filepath)
-            return jsonify({'error': f"Internal server error: {str(e)}"}), 500
             
     return jsonify({'error': 'Invalid format. Please upload an SAP Signavio exported XML file.'}), 400
 

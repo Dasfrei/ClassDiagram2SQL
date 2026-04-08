@@ -11,6 +11,11 @@ def _get_pk_type(class_data):
     return "integer"
 
 def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_unique=False, is_pk=False, is_nullable=False):
+    """
+    Injects a Foreign Key column into the target table.
+    Includes an anti-collision mechanism to prevent duplicate column names
+    if multiple unnamed relationships exist between the same two tables.
+    """
     target_class = classes_dict.get(target_id)
     referenced_class = classes_dict.get(referenced_id)
     if not target_class or not referenced_class: return
@@ -18,11 +23,23 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     ref_name = referenced_class['table_name'].upper()
     target_name = target_class['table_name'].upper()
     
+    # Base naming convention for the Foreign Key
     source_column_name = f"{ref_name}_ID"
     target_table = target_name
     column_base_name = f"{role_name.upper()}_{ref_name}_ID" if role_name else f"{ref_name}_ID"
     
     fk_name = f"FK_{source_column_name}_{target_table}_{column_base_name}"
+    
+    # --- NEW: Anti-Collision Logic for SAP Signavio ---
+    # Ensures no duplicate FK column names exist in the target table
+    # if the user draws multiple lines without specifying unique roles.
+    existing_columns = [col.get('name') for col in target_class.get('columns', [])]
+    
+    counter = 2
+    while fk_name in existing_columns:
+        fk_name = f"FK_{source_column_name}_{target_table}_{column_base_name}_{counter}"
+        counter += 1
+    # --------------------------------------------------
     
     null_status = "null" if is_nullable else "not null"
     pk_type = _get_pk_type(referenced_class)
