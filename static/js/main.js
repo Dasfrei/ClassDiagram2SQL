@@ -5,21 +5,16 @@ document.addEventListener("DOMContentLoaded", function () {
     const dropText = document.getElementById("dropText");
     const uploadForm = document.getElementById("uploadForm");
     
-    // The Dialect Dropdown
     const dialectSelect = document.getElementById("sql-dialect");
-    
     const statusArea = document.getElementById("statusArea");
     const statusTitle = document.getElementById("statusTitle");
     const statusMessage = document.getElementById("statusMessage");
     
     const sqlOutput = document.getElementById("sqlOutput");
     const treeOutput = document.getElementById("treeOutput");
-    
-    // --- Search Elements ---
     const searchContainer = document.getElementById("searchContainer");
     const schemaSearch = document.getElementById("schemaSearch");
 
-    // --- Action Buttons ---
     const btnCopy = document.getElementById("btnCopy");
     const btnDownloadSql = document.getElementById("btnDownloadSql");
     const btnDownloadZip = document.getElementById("btnDownloadZip");
@@ -31,13 +26,22 @@ document.addEventListener("DOMContentLoaded", function () {
     let fileDate = "";
 
     /**
-     * Updates the UI when a file is selected or changed.
+     * Updates the UI when a file is selected or removed
      */
     function updateFileDisplay() {
         if (fileInput.files.length > 0) {
-            dropText.innerHTML = `<strong>File Selected:</strong><br>${fileInput.files[0].name} </small>`;
+            const file = fileInput.files[0];
+            
+            // Clean and simple display for the selected file
+            dropText.innerHTML = `
+                <strong>File Selected:</strong><br>
+                ${file.name}<br>
+                <small class="text-success fw-bold">Ready for generation</small>
+            `;
+
             dropZone.classList.add("file-selected");
 
+            // Reset outputs
             if (treeOutput) {
                 treeOutput.innerHTML = "Waiting for generation...";
                 treeOutput.classList.add("text-muted");
@@ -56,17 +60,22 @@ document.addEventListener("DOMContentLoaded", function () {
             if (schemaSearch) schemaSearch.value = "";
 
         } else {
-            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML here<br>or click to browse`;
+            // Default dropzone text
+            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML file here<br>or click to browse`;
             dropZone.classList.remove("file-selected");
         }
     }
 
+    // --- Drag and Drop Event Listeners ---
     dropZone.addEventListener("click", () => fileInput.click());
+    
     dropZone.addEventListener("dragover", (e) => { 
         e.preventDefault(); 
         if (!dropZone.classList.contains("file-selected")) dropZone.classList.add("dragover"); 
     });
+    
     dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    
     dropZone.addEventListener("drop", (e) => { 
         e.preventDefault(); 
         dropZone.classList.remove("dragover"); 
@@ -75,24 +84,22 @@ document.addEventListener("DOMContentLoaded", function () {
             updateFileDisplay(); 
         } 
     });
+    
     fileInput.addEventListener("change", updateFileDisplay);
 
-    // -------------------------------------------------------------------------
-    // AUTO-RECALCULATE WHEN DIALECT CHANGES
-    // -------------------------------------------------------------------------
+    // Auto-submit when dialect is changed
     if (dialectSelect) {
         dialectSelect.addEventListener("change", () => {
-            // Only auto-submit if a file is already loaded
             if (fileInput.files.length > 0) {
-                // Programmatically click the submit button
                 uploadForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
             }
         });
     }
 
-    // --- Form Submission (API Call) ---
+    // --- Form Submission ---
     uploadForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        
         if (!fileInput.files.length) {
             showStatus("error", "Error", "Please select an XML file before generating SQL.");
             return;
@@ -123,7 +130,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     warningsHtml += "</ul>";
                     showStatus("warning", "Validation Successful (with Auto-Corrections) ⚠️", warningsHtml);
                 } else {
-                    showStatus("success", "Validation Successful! ✅", "The diagram complies with all structural rules. Files generated perfectly.");
+                    showStatus("success", "Validation Successful! ✅", "The diagram complies with all structural rules.");
                 }
                 
                 currentSQL = data.sql;
@@ -131,27 +138,22 @@ document.addEventListener("DOMContentLoaded", function () {
                 fileBaseName = data.base_name;
                 fileDate = data.compact_date;
 
-                // 1. Update SQL Tab (updates data in background without forcing tab switch)
                 sqlOutput.textContent = currentSQL;
                 sqlOutput.classList.remove("text-muted");
                 
-                // 2. Update Tree Tab (updates data in background without forcing tab switch)
                 if (treeOutput) {
                     treeOutput.innerHTML = renderSchemaTree(data.schema_data);
                     treeOutput.classList.remove("text-muted");
                     if (searchContainer) searchContainer.classList.remove("d-none");
                 }
 
-                // 3. Show Action Buttons
                 btnCopy.classList.remove("d-none");
                 btnDownloadSql.classList.remove("d-none");
                 btnDownloadZip.classList.remove("d-none");
 
-                // (The auto-switch code was deleted from here!)
-
             } else {
                 showStatus("error", "Modeling Error Detected", data.error);
-                sqlOutput.textContent = "-- SQL generation aborted due to modeling constraints.\n-- Check the error message above and fix your diagram in SAP Signavio.";
+                sqlOutput.textContent = "-- SQL generation aborted due to modeling constraints.\n-- Check the error message above.";
                 sqlOutput.classList.add("text-muted");
             }
         } catch (error) {
@@ -163,9 +165,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
-    /**
-     * Helper to show alert messages
-     */
+    // --- Helper Functions ---
     function showStatus(type, title, message) {
         statusArea.classList.remove("d-none", "alert-danger", "alert-success", "alert-warning");
         if (type === "error") statusArea.classList.add("alert-danger");
@@ -175,7 +175,6 @@ document.addEventListener("DOMContentLoaded", function () {
         statusMessage.innerHTML = message;
     }
 
-    // --- Action Button Listeners ---
     btnCopy.addEventListener("click", () => {
         navigator.clipboard.writeText(currentSQL);
         const originalText = btnCopy.innerText;
@@ -213,45 +212,24 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
-    /**
-     * Function to build the visual schema tree HTML
-     */
-   function renderSchemaTree(schemaData) {
-        if (!schemaData) {
-            return '<div class="alert alert-warning">Warning: No schema data received from server.</div>';
-        }
-
+    function renderSchemaTree(schemaData) {
+        if (!schemaData) return '<div class="alert alert-warning">Warning: No schema data.</div>';
         let html = '<ul class="list-unstyled mb-0">';
         for (const [nodeId, table] of Object.entries(schemaData)) {
-            html += `
-                <li class="mb-4 schema-table-item">
-                    <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
-                        ${table.table_name || 'UNKNOWN_TABLE'}
-                    </div>
-                    <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">
-            `;
-            
+            html += `<li class="mb-4 schema-table-item">
+                        <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+                            ${table.table_name || 'UNKNOWN_TABLE'}
+                        </div>
+                        <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">`;
             if (table.columns && Array.isArray(table.columns)) {
                 table.columns.forEach(col => {
                     if (!col.name || col.name.trim() === '') return;
-                    
                     let badges = '';
                     if (col.is_pk) badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
                     if (col.is_fk) badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
                     if (col.is_unique) badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>'; 
-
-                    // ---------------------------------------------------------
-                    // NOVO: Usa o tipo traduzido pelo backend se existir!
-                    // ---------------------------------------------------------
                     const displayType = col.resolved_type ? col.resolved_type : (col.type || 'Unknown');
-
-                    html += `
-                        <li class="mb-1">
-                            <strong>${col.name}</strong> 
-                            <span class="text-muted fw-bold">(${displayType})</span>
-                            ${badges}
-                        </li>
-                    `;
+                    html += `<li class="mb-1"><strong>${col.name}</strong> <span class="text-muted fw-bold">(${displayType})</span>${badges}</li>`;
                 });
             } else {
                 html += `<li class="text-muted fst-italic">No columns defined</li>`;
@@ -267,12 +245,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const searchTerm = e.target.value.toLowerCase();
             const tableItems = document.querySelectorAll(".schema-table-item");
             tableItems.forEach(item => {
-                const textContent = item.textContent.toLowerCase();
-                if (textContent.includes(searchTerm)) {
-                    item.style.display = ""; 
-                } else {
-                    item.style.display = "none"; 
-                }
+                item.style.display = item.textContent.toLowerCase().includes(searchTerm) ? "" : "none"; 
             });
         });
     }
