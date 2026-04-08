@@ -3,6 +3,10 @@
 # ==============================================================================
 
 def _get_pk_type(class_data):
+    """
+    Extracts the data type of the Primary Key from a given class.
+    Defaults to 'integer' if no explicit PK is found.
+    """
     for col in class_data.get('columns', []):
         if col.get('is_pk'):
             raw_type = str(col.get('type', 'integer')).lower()
@@ -12,7 +16,7 @@ def _get_pk_type(class_data):
 
 def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_unique=False, is_pk=False, is_nullable=False):
     """
-    Injects a Foreign Key column into the target table.
+    Injects a cleanly named Foreign Key column into the target table.
     Includes an anti-collision mechanism to prevent duplicate column names
     if multiple unnamed relationships exist between the same two tables.
     """
@@ -21,25 +25,28 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     if not target_class or not referenced_class: return
     
     ref_name = referenced_class['table_name'].upper()
-    target_name = target_class['table_name'].upper()
     
-    # Base naming convention for the Foreign Key
-    source_column_name = f"{ref_name}_ID"
-    target_table = target_name
-    column_base_name = f"{role_name.upper()}_{ref_name}_ID" if role_name else f"{ref_name}_ID"
+    # --------------------------------------------------------------------------
+    # CLEAN FOREIGN KEY NAMING LOGIC
+    # Generates names like FK_USER_ID or FK_OWNER_USER_ID
+    # --------------------------------------------------------------------------
+    if role_name:
+        clean_role = role_name.strip().replace(" ", "_").upper()
+        fk_name = f"FK_{clean_role}_{ref_name}_ID"
+    else:
+        fk_name = f"FK_{ref_name}_ID"
     
-    fk_name = f"FK_{source_column_name}_{target_table}_{column_base_name}"
-    
-    # --- NEW: Anti-Collision Logic for SAP Signavio ---
+    # --- Anti-Collision Logic for Diagramming tools (e.g. SAP Signavio) ---
     # Ensures no duplicate FK column names exist in the target table
     # if the user draws multiple lines without specifying unique roles.
     existing_columns = [col.get('name') for col in target_class.get('columns', [])]
     
+    original_fk_name = fk_name
     counter = 2
     while fk_name in existing_columns:
-        fk_name = f"FK_{source_column_name}_{target_table}_{column_base_name}_{counter}"
+        fk_name = f"{original_fk_name}_{counter}"
         counter += 1
-    # --------------------------------------------------
+    # --------------------------------------------------------------------------
     
     null_status = "null" if is_nullable else "not null"
     pk_type = _get_pk_type(referenced_class)
@@ -57,6 +64,10 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     target_class['columns'].append(new_fk_column)
 
 def create_junction_table(classes_dict, source_id, target_id, rel_name=None, role_start="", role_end=""):
+    """
+    Creates an intermediate table for Many-to-Many (N:M) relationships.
+    Handles self-referencing N:M tables cleanly.
+    """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
     if not source_class or not target_class: return
@@ -67,23 +78,27 @@ def create_junction_table(classes_dict, source_id, target_id, rel_name=None, rol
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
     
+    # Handling self-referencing Many-to-Many
     if source_id == target_id:
         table_name = s_name
-        clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else "RELACOES"
+        clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else "RELATIONS"
         table_name = f"{table_name}_{clean_rel_name}"
+        
         col1_base_name = role_start.strip().replace(" ", "_").upper() + "_ID" if role_start else f"{s_name}_ID_1"
         col2_base_name = role_end.strip().replace(" ", "_").upper() + "_ID" if role_end else f"{t_name}_ID_2"
+        
+        fk_name_1 = f"FK_{col1_base_name}"
+        fk_name_2 = f"FK_{col2_base_name}"
+        
+    # Standard Many-to-Many
     else:
         table_name = f"{s_name}_{t_name}"
         if rel_name:
             clean_rel_name = rel_name.strip().replace(" ", "_").upper()
             table_name = f"{table_name}_{clean_rel_name}"
             
-        col1_base_name = f"{s_name}_ID"
-        col2_base_name = f"{t_name}_ID"
-
-    fk_name_1 = f"FK_{s_name}_ID_{table_name}_{col1_base_name}"
-    fk_name_2 = f"FK_{t_name}_ID_{table_name}_{col2_base_name}"
+        fk_name_1 = f"FK_{s_name}_ID"
+        fk_name_2 = f"FK_{t_name}_ID"
 
     new_table_id = f"junction_{table_name}"
     
@@ -110,6 +125,10 @@ def create_junction_table(classes_dict, source_id, target_id, rel_name=None, rol
     }
 
 def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id):
+    """
+    Transforms a standard class into an Associative Entity (UML Association Class).
+    Injects foreign keys from the connected classes into it as composite primary keys.
+    """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
     assoc_class = classes_dict.get(assoc_class_id)
@@ -117,13 +136,12 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
-    target_table = assoc_class['table_name'].upper()
     
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
     
-    fk_name_1 = f"FK_{s_name}_ID_{target_table}_{s_name}_ID"
-    fk_name_2 = f"FK_{t_name}_ID_{target_table}_{t_name}_ID"
+    fk_name_1 = f"FK_{s_name}_ID"
+    fk_name_2 = f"FK_{t_name}_ID"
     
     assoc_class['columns'].append({
         "name": fk_name_1,
@@ -143,14 +161,20 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "is_pk": True
     })
     
+    # Remove the generic ID since the Associative Table now uses a Composite PK
     for col in assoc_class['columns']:
         if col['name'] == f"{assoc_class['table_name'].upper()}_ID":
             col['is_pk'] = False
 
 def apply_relational_rules(classes_dict, relationships_list):
+    """
+    Master function that iterates over all relationships and applies the
+    correct business rules (Inheritance, 1:N, N:M, Associations).
+    """
     subclasses_ids = set()
     parent_map = {}
     
+    # Step 1: Map the inheritance chains
     for rel in relationships_list:
         if rel['type'] == 'Generalization':
             subclasses_ids.add(rel['target_id'])
@@ -158,6 +182,7 @@ def apply_relational_rules(classes_dict, relationships_list):
 
     used_table_names = set()
     
+    # Step 2: Validate tables and prepare PKs for inheritance
     for node_id, data in classes_dict.items():
         base_t_name = data['table_name'].upper()
         
@@ -180,6 +205,7 @@ def apply_relational_rules(classes_dict, relationships_list):
                     col['name'] = f"{t_name}_ID"
                     col['is_pk'] = True
 
+    # Step 3: Remove redundant columns from Subclasses (Inherited attributes)
     for child_id in subclasses_ids:
         child_class = classes_dict.get(child_id)
         if not child_class: continue
@@ -209,11 +235,13 @@ def apply_relational_rules(classes_dict, relationships_list):
             new_columns.append(col)
         child_class['columns'] = new_columns
 
+    # Step 4: Map Association Entities
     associative_map = {}
     for rel in relationships_list:
         if rel['type'] == 'Annotation Edge':
             associative_map[rel['source_id']] = rel['target_id']
 
+    # Step 5: Detect conflicting parallel relationships (Multiple edges between same tables)
     pair_counts = {}
     valid_rel_types = ['UndirectedAssociation', 'Aggregation', 'Composition']
     for rel in relationships_list:
@@ -221,6 +249,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
             pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
+    # Step 6: Process Cardinalities and Generate Foreign Keys
     for rel in relationships_list:
         rel_type = rel['type']
         if rel_type not in valid_rel_types and rel_type != 'Generalization':
@@ -229,6 +258,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         c_start = rel.get('cardinality_start', '')
         c_end = rel.get('cardinality_end', '')
         
+        # Generalization translates to an identifying 1:1 relationship
         if rel_type == 'Generalization':
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], is_pk=True)
             
@@ -237,6 +267,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             is_conflict = pair_counts.get(pair, 0) > 1
             rel_name = rel.get('name', '').strip().replace(" ", "_")
             
+            # Many-to-Many (N:M)
             if c_start == '*' and c_end == '*':
                 assoc_class_id = associative_map.get(rel.get('edge_id'))
                 if assoc_class_id:
@@ -246,16 +277,19 @@ def apply_relational_rules(classes_dict, relationships_list):
                     r_end = rel.get('role_end', '')
                     create_junction_table(classes_dict, rel['source_id'], rel['target_id'], rel_name, r_start, r_end)
             
+            # One-to-One (1:1)
             elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
                 is_nullable = c_start.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
                 inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], role, is_unique=True, is_nullable=is_nullable)
             
+            # One-to-Many (1:N)
             elif c_start in ['1', '0..1', ''] and c_end == '*':
                 is_nullable = c_start.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
                 inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], role, is_nullable=is_nullable)
             
+            # Many-to-One (N:1)
             elif c_start == '*' and c_end in ['1', '0..1', '']:
                 is_nullable = c_end.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')

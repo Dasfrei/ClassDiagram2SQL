@@ -2,6 +2,7 @@
 # SQL_GENERATOR.PY - Phase 3: The Builder & Auditor
 # ==============================================================================
 import hashlib
+import re
 from dialects import resolve_sql_type
 
 def generate_sql(classes_dict, metadata=None, dialect="ansi"):
@@ -124,7 +125,13 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
 def get_sql_type(raw_type):
     """ Helper to map UML raw types to SQL types for the Audit Report """
     raw_type = str(raw_type).lower()
-    if "string" in raw_type or "varchar" in raw_type: return "varchar(255)"
+    
+    if "varchar" in raw_type:
+        match = re.search(r'varchar\s*\((\d+)\)', raw_type)
+        length = match.group(1) if match else "255"
+        return f"varchar({length})"
+        
+    elif "string" in raw_type: return "varchar(255)"
     elif "int" in raw_type or "integer" in raw_type: return "integer"
     elif "double" in raw_type or "decimal" in raw_type: return "numeric(10,2)"
     elif "boolean" in raw_type: return "boolean"

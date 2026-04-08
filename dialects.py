@@ -1,7 +1,7 @@
 # ==============================================================================
 # DIALECTS.PY - Data Type Mapping by SQL Engine (Comprehensive Edition)
 # ==============================================================================
-
+import re
 SQL_DIALECTS = {
     "ansi": {
         "description": "ANSI SQL Standard (Universal)",
@@ -100,7 +100,9 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
     based on the chosen dialect.
     """
     if not raw_type:
-        return SQL_DIALECTS[dialect_name]["default"]
+        # Fallback seguro caso raw_type venha vazio
+        fallback_dialect = dialect_name if dialect_name in SQL_DIALECTS else "ansi"
+        return SQL_DIALECTS[fallback_dialect]["default"]
         
     raw_lower = str(raw_type).lower().strip()
     
@@ -109,6 +111,25 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
         
     dialect_dict = SQL_DIALECTS[dialect_name]
     
+    # ==============================================================================
+    # CORREÇÃO: Extração de Limites de Strings (VARCHAR/CHAR)
+    # ==============================================================================
+    if "varchar" in raw_lower or "char" in raw_lower or "string" in raw_lower:
+        # Procura por padrões como varchar(100), char(50), string(10)
+        match = re.search(r'(?:varchar|char|string)\s*\((\d+)\)', raw_lower)
+        
+        if match:
+            length = match.group(1) # Extrai apenas o número (ex: 100)
+            
+            # Vai buscar a palavra correta para o dialecto (ex: VARCHAR, VARCHAR2, etc.)
+            base_sql_type = dialect_dict["types"].get("varchar", "VARCHAR") 
+            
+            # Remove qualquer default que venha do dicionário (ex: "VARCHAR(255)" torna-se "VARCHAR")
+            base_name = base_sql_type.split('(')[0] 
+            
+            return f"{base_name}({length})"
+    # ==============================================================================
+
     # Due to dictionary ordering, longer specific words are matched first!
     for keyword, sql_type in dialect_dict["types"].items():
         if keyword in raw_lower:
