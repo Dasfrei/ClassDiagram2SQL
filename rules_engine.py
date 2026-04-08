@@ -14,10 +14,23 @@ def _get_pk_type(class_data):
             return clean_type
     return "integer"
 
+def _get_safe_column_name(target_class, base_name):
+    """
+    Anti-collision logic: Ensures the column name does not already exist in the table.
+    If it exists, appends _2, _3, etc., until a unique name is found.
+    """
+    existing = [col.get('name').upper() for col in target_class.get('columns', []) if col.get('name')]
+    safe_name = base_name.upper()
+    counter = 2
+    while safe_name in existing:
+        safe_name = f"{base_name.upper()}_{counter}"
+        counter += 1
+    return safe_name
+
 def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_unique=False, is_pk=False, is_nullable=False):
     """
     Injects a cleanly named Foreign Key column into the target table.
-    Includes an anti-collision mechanism to prevent duplicate column names
+    Uses the universal anti-collision mechanism to prevent duplicate column names
     if multiple unnamed relationships exist between the same two tables.
     """
     target_class = classes_dict.get(target_id)
@@ -28,24 +41,17 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     
     # --------------------------------------------------------------------------
     # CLEAN FOREIGN KEY NAMING LOGIC
-    # Generates names like FK_USER_ID or FK_OWNER_USER_ID
+    # Generates base names like FK_USER_ID or FK_OWNER_USER_ID
     # --------------------------------------------------------------------------
     if role_name:
         clean_role = role_name.strip().replace(" ", "_").upper()
-        fk_name = f"FK_{clean_role}_{ref_name}_ID"
+        raw_fk_name = f"FK_{clean_role}_{ref_name}_ID"
     else:
-        fk_name = f"FK_{ref_name}_ID"
+        raw_fk_name = f"FK_{ref_name}_ID"
     
-    # --- Anti-Collision Logic for Diagramming tools (e.g. SAP Signavio) ---
-    # Ensures no duplicate FK column names exist in the target table
-    # if the user draws multiple lines without specifying unique roles.
-    existing_columns = [col.get('name') for col in target_class.get('columns', [])]
-    
-    original_fk_name = fk_name
-    counter = 2
-    while fk_name in existing_columns:
-        fk_name = f"{original_fk_name}_{counter}"
-        counter += 1
+    # --- Universal Anti-Collision Logic ---
+    # Passes the raw name to our helper to ensure it is 100% unique within the table
+    fk_name = _get_safe_column_name(target_class, raw_fk_name)
     # --------------------------------------------------------------------------
     
     null_status = "null" if is_nullable else "not null"
@@ -140,8 +146,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
     
-    fk_name_1 = f"FK_{s_name}_ID"
-    fk_name_2 = f"FK_{t_name}_ID"
+    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID")
+    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID")
     
     assoc_class['columns'].append({
         "name": fk_name_1,

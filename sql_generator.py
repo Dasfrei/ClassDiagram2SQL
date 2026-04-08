@@ -82,7 +82,8 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
             if col.get('is_fk'):
                 ref_table = col['references_table'].upper()
                 
-                constraint_name = name if name.startswith("FK_") else f"FK_{table_name}_{name}"
+                clean_col_name = name.replace("FK_", "") if name.startswith("FK_") else name
+                constraint_name = f"FK_{table_name}_{clean_col_name}"
                 
                 # Prevent database length limits crash (Max 63 characters for Postgres/MySQL)
                 if len(constraint_name) > 63:
