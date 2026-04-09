@@ -1,205 +1,143 @@
 # ==============================================================================
-# VALIDATOR.PY - THE ULTIMATE GATEKEEPER
+# VALIDATOR.PY - THE ULTIMATE GATEKEEPER & MESSAGE CATALOG
 # ==============================================================================
 import re
 
+class Msg:
+    """ Centralized Message Registry for all Errors and Warnings in the system """
+    
+    # ------------------ CRITICAL ERRORS (Halt Execution) ------------------
+    ERR_EMPTY_MODEL = "Modeling Error: No UML classes found in the diagram."
+    ERR_UNNAMED_CLASS = "Modeling Error: Class (ID: {id}) has no name. Every class needs a name."
+    ERR_DUPLICATE_CLASS = "Modeling Error: The class name '{name}' is used more than once."
+    ERR_RESERVED_CLASS = "Modeling Error: '{name}' is a reserved SQL keyword. Please rename this class."
+    ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
+    ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
+    ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line is not connected to a class at both ends."
+    ERR_UNSUPPORTED_REL = "Modeling Error: Relationship '{rel_type}' is not supported. Use 'Undirected Association' for Foreign Keys."
+    ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
+    ERR_CARD_SYNTAX = "Modeling Error: Invalid cardinality '{card}' between '{src}' and '{tgt}'. Use '1', '*', '0..1', etc."
+    ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
+    ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
+    ERR_AMBIGUOUS_REL = "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique."
+
+    # ------------------ WARNINGS (Auto-Corrections) -----------------------
+    WARN_NORMALIZATION = "[Rename] Class '{raw}' was cleaned to '{clean}' for SQL safety."
+    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. Only an ID will be generated."
+    WARN_TYPE_FALLBACK = "[Type] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
+    
+    # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
+    WARN_DE_TWISTER = "[Auto-Correction] Swapped Role and Cardinality fields detected and fixed on relationship '{name}'."
+    WARN_INTERFACE = "[Ignored] The class '{name}' was ignored because it is marked as an Interface."
+    WARN_COLLISION = "[Auto-Correction] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
+    WARN_JUNCTION = "[Schema Evolution] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
+    WARN_INJECTED_PK = "[Auto-Correction] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
+
+
 def validate_model(classes_dict, relationships_list):
-    """
-    Complete structural validation of the UML model before SQL generation.
-    Returns a list of non-critical warnings (auto-corrected issues).
-    Raises ValueError for critical modeling errors that cannot be auto-corrected.
-    """
+    """ Performs a full audit of the UML model using the Centralized Message Catalog. """
     warnings_list = []
     
-    # 1. Validate Unnamed Classes (Ghost Entities)
+    if not classes_dict: raise ValueError(Msg.ERR_EMPTY_MODEL)
+
+    seen_classes = set()
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()
         if not name or name.upper().startswith('UNNAMED'):
-            raise ValueError(
-                f"Modeling Error: A class is missing a name (Internal ID: '{node_id}'). "
-                "All classes must have a valid name to become database tables."
-            )
+            raise ValueError(Msg.ERR_UNNAMED_CLASS.format(id=node_id))
 
-    # 2. Validate Duplicate Class Names (Naming Collisions)
-    seen_classes = set()
-    for node_id, data in classes_dict.items():
-        name = data['table_name'].upper().strip()
-        if name in seen_classes:
-            raise ValueError(
-                f"Modeling Error: The class name '{name}' is duplicated in the diagram. "
-                "Database table names must be strictly unique."
-            )
-        seen_classes.add(name)
+        if name.upper() in seen_classes:
+            raise ValueError(Msg.ERR_DUPLICATE_CLASS.format(name=name))
+        seen_classes.add(name.upper())
 
-    # 3. Validate Data Types & Handle Missing Types (Soft Warning)
-    valid_types = [
-        # Strings & Text
-        'string', 'varchar', 'char', 'nchar', 'nvarchar', 'text', 'tinytext', 'mediumtext', 'longtext', 'clob',
-        # Integers
-        'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint',
-        # Decimals & Floating Point
-        'double', 'decimal', 'numeric', 'float', 'real',
-        # Logical
-        'boolean', 'bool',
-        # Date & Time
-        'date', 'datetime', 'timestamp', 'time', 'year', 'interval',
-        # Binary & Large Objects
-        'blob', 'tinyblob', 'mediumblob', 'longblob', 'binary', 'varbinary',
-        # Modern & Special
-        'enum', 'set', 'json', 'uuid'
-    ]
+        reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
+        if name.upper() in reserved:
+            raise ValueError(Msg.ERR_RESERVED_CLASS.format(name=name))
+
+        raw_name = data.get('raw_name', '')
+        if raw_name and raw_name.upper() != name:
+            warnings_list.append(Msg.WARN_NORMALIZATION.format(raw=raw_name, clean=name))
+
+    valid_types = ['string', 'varchar', 'int', 'integer', 'double', 'decimal', 'boolean', 'date', 'datetime', 'text', 'clob', 'blob', 'timestamp']
     
     for node_id, data in classes_dict.items():
         c_name = data['table_name'].upper()
         seen_attrs = set()
         
+        user_attrs = [c for c in data.get('columns', []) if not c.get('is_pk') and not c.get('is_fk')]
+        if not user_attrs:
+            warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
+
         for col in data.get('columns', []):
             attr_name = col.get('name', '').strip().upper()
             if not attr_name: continue
             
-            # Check for duplicate attributes within the same class
             if attr_name in seen_attrs:
-                raise ValueError(f"Modeling Error: Class '{c_name}' has a duplicate attribute named '{attr_name}'.")
+                raise ValueError(Msg.ERR_DUPLICATE_ATTR.format(name=c_name, attr=attr_name))
             seen_attrs.add(attr_name)
-            
+
+            if attr_name in reserved:
+                raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
+
             raw_type = str(col.get('type', '')).lower()
-            
-            # If the provided type is not in our allowed list, fallback to varchar(255) safely
             if not any(v in raw_type for v in valid_types):
-                original_type = col.get('type', 'Missing/Empty')
-                col['type'] = 'varchar(255)' # Automatic mutation for SQL safety
-                warnings_list.append(
-                    f"[Type Fallback] Attribute '{attr_name}' in class '{c_name}' has an unrecognized type '{original_type}'. "
-                    "Auto-converted to 'varchar(255)' to ensure SQL compatibility."
-                )
+                original = col.get('type', 'None')
+                col['type'] = 'varchar(255)'
+                warnings_list.append(Msg.WARN_TYPE_FALLBACK.format(attr=attr_name, name=c_name, orig=original))
 
-    # 4. Validate Dangling Relationships (Floating Lines)
-    for rel in relationships_list:
-        src = rel.get('source_id')
-        tgt = rel.get('target_id')
-        if not src or not tgt:
-            raise ValueError(
-                f"Modeling Error: A relationship line of type '{rel.get('type')}' is dangling. "
-                "All relationship lines must be clearly connected to a class at both ends."
-            )
-
-    # 5. Validate Unsupported Relationship Types (Pedagogical & Signavio-specific)
-    sql_supported_types = [
-        'UndirectedAssociation', 
-        'Aggregation', 
-        'Composition', 
-        'Generalization', 
-        'Annotation Edge'
-    ]
-
+    sql_supported = ['UndirectedAssociation', 'Aggregation', 'Composition', 'Generalization', 'Annotation Edge']
+    connected_nodes = set()
+    
     for rel in relationships_list:
         rel_type = rel.get('type')
-        if rel_type and rel_type not in sql_supported_types:
-            raise ValueError(
-                f"Modeling Error: The relationship type '{rel_type}' is not supported for SQL generation. "
-                "If you want to create a standard connection (Foreign Key), please use 'Undirected Association'."
-            )
+        src_id = rel.get('source_id')
+        tgt_id = rel.get('target_id')
+        src_name = classes_dict.get(src_id, {}).get('table_name', 'Unknown')
+        tgt_name = classes_dict.get(tgt_id, {}).get('table_name', 'Unknown')
 
-    # 6. Validate Isolated Classes (The "Documento/Bibliografia" Rule)
-    connected_nodes = set()
-    for rel in relationships_list:
-        connected_nodes.add(rel.get('source_id'))
-        connected_nodes.add(rel.get('target_id'))
+        if not src_id or not tgt_id:
+            raise ValueError(Msg.ERR_DANGLING_REL.format(rel_type=rel_type))
         
-    for node_id, data in classes_dict.items():
-        c_name = data['table_name'].upper()
-        if node_id not in connected_nodes:
-            raise ValueError(
-                f"Modeling Error: Class '{c_name}' is completely isolated. "
-                "A table without any relationships cannot participate in the relational database."
-            )
+        connected_nodes.add(src_id)
+        connected_nodes.add(tgt_id)
 
-    # 7. Validate Circular Inheritance
+        if rel_type not in sql_supported:
+            raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(rel_type=rel_type))
+
+        if rel_type == 'Generalization' and (rel.get('cardinality_start') or rel.get('cardinality_end')):
+            raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))
+
+        for m in [rel.get('cardinality_start', ''), rel.get('cardinality_end', '')]:
+            if m and not re.match(r'^(\d+|\*|[NM]|(\d+\.\.(\d+|\*|[NM])))$', m.replace('[','').replace(']','').strip()):
+                raise ValueError(Msg.ERR_CARD_SYNTAX.format(card=m, src=src_name, tgt=tgt_name))
+
+    for node_id, data in classes_dict.items():
+        if node_id not in connected_nodes:
+            raise ValueError(Msg.ERR_ISOLATED_CLASS.format(name=data['table_name']))
+
     inheritance_map = {rel['source_id']: rel['target_id'] for rel in relationships_list if rel['type'] == 'Generalization'}
     for start_node in inheritance_map:
         visited = set()
-        current = start_node
-        while current in inheritance_map:
-            if current in visited:
-                c_name = classes_dict.get(current, {}).get('table_name', 'Unknown')
-                raise ValueError(
-                    f"Modeling Error: Circular inheritance detected involving class '{c_name}'. "
-                    "A class cannot inherit from itself or its descendants."
-                )
-            visited.add(current)
-            current = inheritance_map[current]
+        curr = start_node
+        while curr in inheritance_map:
+            if curr in visited:
+                name = classes_dict.get(curr, {}).get('table_name', 'Unknown')
+                raise ValueError(Msg.ERR_CIRCULAR_INHERIT.format(name=name))
+            visited.add(curr)
+            curr = inheritance_map[curr]
 
-    # 8. Validate Empty Model
-    if not classes_dict:
-        raise ValueError("Modeling Error: The diagram contains no valid UML classes.")
-
-    # 9. Validate SQL Reserved Keywords
-    reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'INTO', 'USER', 'ORDER', 'GROUP', 'CREATE', 'INDEX', 'KEY'}
-    for node_id, data in classes_dict.items():
-        c_name = data['table_name'].upper()
-        if c_name in reserved:
-            raise ValueError(f"Modeling Error: The class name '{c_name}' is a reserved SQL keyword. Please rename it.")
-            
-        for col in data.get('columns', []):
-            attr_name = col['name'].upper()
-            if attr_name in reserved:
-                raise ValueError(f"Modeling Error: Attribute '{attr_name}' in class '{c_name}' is a reserved SQL keyword. Please rename it.")
-
-    # 10. Validate Ambiguous Multiple Relationships (Missing Roles)
-    relationship_pairs = {}
+    pair_counts = {}
     for rel in relationships_list:
-        if rel['type'] in ['Association', 'UndirectedAssociation', 'Aggregation', 'Composition']:
+        if rel['type'] in ['UndirectedAssociation', 'Aggregation', 'Composition']:
             pair = tuple(sorted([str(rel['source_id']), str(rel['target_id'])]))
-            if pair not in relationship_pairs: 
-                relationship_pairs[pair] = []
-            relationship_pairs[pair].append(rel)
+            pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
-    for pair, rels in relationship_pairs.items():
-        if len(rels) > 1:
-            for rel in rels:
-                # If there are multiple lines between the same two classes, they MUST have names or roles
+    for pair, count in pair_counts.items():
+        if count > 1:
+            c1 = classes_dict.get(pair[0], {}).get('table_name', 'Unknown')
+            c2 = classes_dict.get(pair[1], {}).get('table_name', 'Unknown')
+            for rel in [r for r in relationships_list if tuple(sorted([r['source_id'], r['target_id']])) == pair]:
                 if not rel.get('role_start') and not rel.get('role_end') and not rel.get('name'):
-                    c1_name = classes_dict.get(pair[0], {}).get('table_name', 'Unknown')
-                    c2_name = classes_dict.get(pair[1], {}).get('table_name', 'Unknown')
-                    raise ValueError(
-                        f"Modeling Error: There are multiple unlabeled relationships between '{c1_name}' and '{c2_name}'. "
-                        "You must provide Role Names (e.g., 'Visitor', 'Home') to prevent database column collisions."
-                    )
+                    raise ValueError(Msg.ERR_AMBIGUOUS_REL.format(c1=c1, c2=c2))
 
-    # 11. Validate Cardinality Syntax (Regex check for *, 1, 0..1, 1..*, etc.)
-    for rel in relationships_list:
-        if rel['type'] in ['Association', 'UndirectedAssociation', 'Aggregation', 'Composition']:
-            for m in [rel.get('cardinality_start', ''), rel.get('cardinality_end', '')]:
-                if m and not re.match(r'^(\d+|\*|[NM]|(\d+\.\.(\d+|\*|[NM])))$', m.replace('[','').replace(']','').strip()):
-                    src_name = classes_dict.get(rel['source_id'], {}).get('table_name', 'Unknown')
-                    tgt_name = classes_dict.get(rel['target_id'], {}).get('table_name', 'Unknown')
-                    raise ValueError(
-                        f"Modeling Error: Invalid cardinality format '{m}' found on the relationship between '{src_name}' and '{tgt_name}'. "
-                        "Please use standard formats like '1', '*', '0..1', or '1..*'."
-                    )
-    # 12. Warning: Check for significantly altered names (Slugify transparency)
-    # This matches the slugify_name logic from parser_xml.py
-    for node_id, data in classes_dict.items():
-        original_name = data.get('raw_name', '') # Ensure parser_xml saves this
-        clean_name = data['table_name']
-        if original_name and original_name.upper() != clean_name:
-            warnings_list.append(f"[Normalization] Class '{original_name}' was renamed to '{clean_name}' for SQL compatibility.")
-
-    # 13. Warning: Check for Classes without attributes (Empty Tables)
-    for node_id, data in classes_dict.items():
-        # Subtracting 1 if an ID was already injected
-        attrs = [c for c in data.get('columns', []) if not c.get('is_pk') and not c.get('is_fk')]
-        if not attrs:
-            warnings_list.append(f"[Empty Table] Class '{data['table_name']}' has no attributes. It will be created as a technical-only table.")
-
-    # 14. Error: Check for Cardinalities on Generalization (Invalid UML)
-    for rel in relationships_list:
-        if rel['type'] == 'Generalization':
-            if rel.get('cardinality_start') or rel.get('cardinality_end'):
-                src_name = classes_dict.get(rel['source_id'], {}).get('table_name', 'Unknown')
-                tgt_name = classes_dict.get(rel['target_id'], {}).get('table_name', 'Unknown')
-                raise ValueError(
-                    f"Modeling Error: Generalization (Inheritance) between '{src_name}' and '{tgt_name}' cannot have cardinalities. "
-                    "Remove the numbers from the inheritance line."
-                )
     return warnings_list

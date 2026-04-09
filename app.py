@@ -39,30 +39,38 @@ def convert_xml():
         try:
             chosen_dialect = request.form.get('dialect', 'ansi')
             
-            # 1. PARSE (Only Signavio)
-            classes_dict = parser_xml.parse_simple(filepath)
-            relationships_list = parser_xml.parse_relationships(filepath)
+            # --- 0. INICIAR A LISTA GLOBAL DE AVISOS ---
+            global_warnings = []
+            
+            # 1. PARSE
+            classes_dict, parse_warns_1 = parser_xml.parse_simple(filepath)
+            relationships_list, parse_warns_2 = parser_xml.parse_relationships(filepath)
+            global_warnings.extend(parse_warns_1 + parse_warns_2)
             
             # 2. STRICT VALIDATION
-            warnings_list = validator.validate_model(classes_dict, relationships_list)
+            val_warnings = validator.validate_model(classes_dict, relationships_list)
+            global_warnings.extend(val_warnings)
             
             # 3. RULES ENGINE
-            processed_classes = rules_engine.apply_relational_rules(classes_dict, relationships_list)
+            processed_classes, rule_warnings = rules_engine.apply_relational_rules(classes_dict, relationships_list)
+            global_warnings.extend(rule_warnings)
             
             # Formats for timestamps and filenames
             now = datetime.datetime.now().astimezone()
             readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
             compact_date = now.strftime("%Y%m%d")
-            base_filename = os.path.splitext(safe_filename)[0] # Use the sanitized name for the output files
+            base_filename = os.path.splitext(safe_filename)[0]
             
             metadata = {
-                "filename": file.filename, # Keep the original name just for the SQL header comment
+                "filename": file.filename,
                 "timestamp": readable_time,
-                "warnings": warnings_list
+                "warnings": global_warnings # O SQL Generator agora recebe tudo para o Audit Report
             }
             
             # 4. GENERATE OUTPUTS
-            sql_code = sql_generator.generate_sql(classes_dict, metadata, dialect=chosen_dialect)
+            sql_code, sql_warnings = sql_generator.generate_sql(classes_dict, metadata, dialect=chosen_dialect)
+            global_warnings.extend(sql_warnings)
+            
             audit_text = sql_generator.generate_audit_report(classes_dict, metadata)
             
             return jsonify({
@@ -71,9 +79,8 @@ def convert_xml():
                 'base_name': base_filename,
                 'compact_date': compact_date,
                 'schema_data': processed_classes,
-                'warnings': warnings_list
+                'warnings': global_warnings # O Frontend recebe todas as mensagens!
             })
-            
         except ValueError as ve:
             return jsonify({'error': str(ve)}), 400
             

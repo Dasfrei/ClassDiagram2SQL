@@ -1,6 +1,7 @@
 # ==============================================================================
 # RULES_ENGINE.PY
 # ==============================================================================
+from validator import Msg  # Import the centralized message catalog
 
 def _get_pk_type(class_data):
     """
@@ -14,24 +15,30 @@ def _get_pk_type(class_data):
             return clean_type
     return "integer"
 
-def _get_safe_column_name(target_class, base_name):
+def _get_safe_column_name(target_class, base_name, warnings_list):
     """
     Anti-collision logic: Ensures the column name does not already exist in the table.
     If it exists, appends _2, _3, etc., until a unique name is found.
+    Logs a warning to the audit report if an automatic rename was required.
     """
     existing = [col.get('name').upper() for col in target_class.get('columns', []) if col.get('name')]
     safe_name = base_name.upper()
-    counter = 2
-    while safe_name in existing:
-        safe_name = f"{base_name.upper()}_{counter}"
-        counter += 1
+    
+    if safe_name in existing:
+        counter = 2
+        while safe_name in existing:
+            safe_name = f"{base_name.upper()}_{counter}"
+            counter += 1
+            
+        table_name = target_class.get('table_name', 'Unknown')
+        warnings_list.append(Msg.WARN_COLLISION.format(table=table_name, col=safe_name))
+        
     return safe_name
 
-def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_unique=False, is_pk=False, is_nullable=False):
+def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, role_name="", is_unique=False, is_pk=False, is_nullable=False):
     """
     Injects a cleanly named Foreign Key column into the target table.
-    Uses the universal anti-collision mechanism to prevent duplicate column names
-    if multiple unnamed relationships exist between the same two tables.
+    Uses the universal anti-collision mechanism to prevent duplicate column names.
     """
     target_class = classes_dict.get(target_id)
     referenced_class = classes_dict.get(referenced_id)
@@ -41,7 +48,6 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     
     # --------------------------------------------------------------------------
     # CLEAN FOREIGN KEY NAMING LOGIC
-    # Generates base names like FK_USER_ID or FK_OWNER_USER_ID
     # --------------------------------------------------------------------------
     if role_name:
         clean_role = role_name.strip().replace(" ", "_").upper()
@@ -50,8 +56,8 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
         raw_fk_name = f"FK_{ref_name}_ID"
     
     # --- Universal Anti-Collision Logic ---
-    # Passes the raw name to our helper to ensure it is 100% unique within the table
-    fk_name = _get_safe_column_name(target_class, raw_fk_name)
+    # We now pass the warnings_list down to the helper
+    fk_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
     # --------------------------------------------------------------------------
     
     null_status = "null" if is_nullable else "not null"
@@ -69,7 +75,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, role_name="", is_
     
     target_class['columns'].append(new_fk_column)
 
-def create_junction_table(classes_dict, source_id, target_id, rel_name=None, role_start="", role_end=""):
+def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel_name=None, role_start="", role_end=""):
     """
     Creates an intermediate table for Many-to-Many (N:M) relationships.
     Handles self-referencing N:M tables cleanly.
@@ -129,8 +135,11 @@ def create_junction_table(classes_dict, source_id, target_id, rel_name=None, rol
             }
         ]
     }
+    
+    # Log the creation of this intermediate table
+    warnings_list.append(Msg.WARN_JUNCTION.format(table=table_name))
 
-def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id):
+def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id, warnings_list):
     """
     Transforms a standard class into an Associative Entity (UML Association Class).
     Injects foreign keys from the connected classes into it as composite primary keys.
@@ -146,8 +155,9 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
     
-    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID")
-    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID")
+    # We now pass the warnings_list down to the helper
+    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID", warnings_list)
+    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID", warnings_list)
     
     assoc_class['columns'].append({
         "name": fk_name_1,
@@ -176,7 +186,9 @@ def apply_relational_rules(classes_dict, relationships_list):
     """
     Master function that iterates over all relationships and applies the
     correct business rules (Inheritance, 1:N, N:M, Associations).
+    Returns a tuple: (processed_classes_dict, warnings_list)
     """
+    warnings_list = [] # Initialize the list to track engine interventions
     subclasses_ids = set()
     parent_map = {}
     
@@ -266,7 +278,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         
         # Generalization translates to an identifying 1:1 relationship
         if rel_type == 'Generalization':
-            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], is_pk=True)
+            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, is_pk=True)
             
         elif rel_type in valid_rel_types:
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
@@ -277,28 +289,29 @@ def apply_relational_rules(classes_dict, relationships_list):
             if c_start == '*' and c_end == '*':
                 assoc_class_id = associative_map.get(rel.get('edge_id'))
                 if assoc_class_id:
-                    transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id)
+                    transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
                 else:
                     r_start = rel.get('role_start', '')
                     r_end = rel.get('role_end', '')
-                    create_junction_table(classes_dict, rel['source_id'], rel['target_id'], rel_name, r_start, r_end)
+                    create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
             
             # One-to-One (1:1)
             elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
                 is_nullable = c_start.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], role, is_unique=True, is_nullable=is_nullable)
+                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable)
             
             # One-to-Many (1:N)
             elif c_start in ['1', '0..1', ''] and c_end == '*':
                 is_nullable = c_start.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], role, is_nullable=is_nullable)
+                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable)
             
             # Many-to-One (N:1)
             elif c_start == '*' and c_end in ['1', '0..1', '']:
                 is_nullable = c_end.startswith('0')
                 role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')
-                inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], role, is_nullable=is_nullable)
+                inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable)
                 
-    return classes_dict
+    # Return BOTH the dictionary and the warnings
+    return classes_dict, warnings_list

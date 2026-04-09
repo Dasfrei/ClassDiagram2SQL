@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import json
 import unicodedata
 import re
+from validator import Msg  # Import the centralized message catalog
 
 def slugify_name(text):
     """Remove accents, spaces and special characters, returning pure UPPER_CASE."""
@@ -50,8 +51,10 @@ def _has_type(elem, type_string):
 def parse_simple(file_path):
     """
     Parses complex classes into tables using a memory-efficient event stream.
+    Returns a tuple: (tables_dictionary, warnings_list)
     """
     tables = {}
+    warnings_list = []
     
     # Initialize streaming parser
     context = ET.iterparse(file_path, events=('start', 'end'))
@@ -59,7 +62,7 @@ def parse_simple(file_path):
     try:
         _, root = next(context)
     except StopIteration:
-        return tables
+        return tables, warnings_list
 
     for event, elem in context:
         if event == 'end':
@@ -74,23 +77,19 @@ def parse_simple(file_path):
             # Check if this node is a ComplexClass
             if _has_type(elem, 'ComplexClass'):
                 
-                # Interface Kill Switch (If any <type> contains "Interface")
-                if _has_type(elem, 'Interface'):
-                    elem.clear()
-                    root.clear()
-                    continue
-                
-                # Name cleaning and Ghost Class handling
                 raw_name = _get_child_text(elem, 'classname')
                 table_name = slugify_name(raw_name)
                 
-                if not table_name:
-                    table_name = f"UNNAMED_{node_id[-4:].upper()}"
-
-                if "INTERFACE" in table_name:
+                # Interface Kill Switch (If any <type> contains "Interface" or name has "INTERFACE")
+                if _has_type(elem, 'Interface') or "INTERFACE" in table_name:
+                    warnings_list.append(Msg.WARN_INTERFACE.format(name=raw_name or table_name))
                     elem.clear()
                     root.clear()
                     continue
+                
+                # Ghost Class handling
+                if not table_name:
+                    table_name = f"UNNAMED_{node_id[-4:].upper()}"
 
                 columns = []
                 seen_cols = set()
@@ -123,6 +122,7 @@ def parse_simple(file_path):
                         pass # Ignore invalid JSON structures
 
                 tables[node_id] = {
+                    "raw_name": raw_name,  # Passed to validator to check for silent renames
                     "table_name": table_name,
                     "columns": columns
                 }
@@ -132,15 +132,17 @@ def parse_simple(file_path):
             elem.clear()
             root.clear()
 
-    return tables
+    return tables, warnings_list
 
 
 def parse_relationships(file_path):
     """
     Extracts ALL relationship edges in a single pass using streaming.
     Achieves O(1) memory footprint for the XML reading phase.
+    Returns a tuple: (relationships_list, warnings_list)
     """
     relationships = []
+    warnings_list = []
     
     # We store sources and raw edges temporarily to assemble them later
     line_sources = {}
@@ -157,7 +159,7 @@ def parse_relationships(file_path):
     try:
         _, root = next(context)
     except StopIteration:
-        return relationships
+        return relationships, warnings_list
 
     for event, elem in context:
         if event == 'end':
@@ -211,10 +213,18 @@ def parse_relationships(file_path):
 
         # Signavio "De-twister" (Correction for swapped fields)
         valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
+        swapped = False
+        
         if role_start in valid_cards and card_start not in valid_cards:
             card_start, role_start = role_start, card_start
+            swapped = True
         if role_end in valid_cards and card_end not in valid_cards:
             card_end, role_end = role_end, card_end
+            swapped = True
+            
+        if swapped:
+            rel_name_display = edge["name"] or "Unnamed Edge"
+            warnings_list.append(Msg.WARN_DE_TWISTER.format(name=rel_name_display))
 
         relationships.append({
             "edge_id": edge_id,
@@ -228,4 +238,4 @@ def parse_relationships(file_path):
             "name": edge["name"]
         })
 
-    return relationships
+    return relationships, warnings_list

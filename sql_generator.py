@@ -4,15 +4,19 @@
 import hashlib
 import re
 from dialects import resolve_sql_type
+from validator import Msg
 
 def generate_sql(classes_dict, metadata=None, dialect="ansi"):
     """
     Generates extremely clean SQL DDL focused only on execution.
     Uses dialects.py to map UML data types to the specified SQL dialect.
     Metadata is kept to a minimal header.
+    
+    Returns a tuple: (sql_string, warnings_list)
     """
     sql_lines = []
     alter_statements = []
+    warnings_list = []  # Added to track automatic changes in this phase
     
     # 1. BUILD MINIMAL SQL HEADER
     if metadata:
@@ -48,6 +52,9 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
             standard_pk = f"{table_name}_ID"
             col_defs.append(f"   {standard_pk.ljust(35)} integer         not null")
             pk_cols.append(standard_pk)
+            
+            # Record the intervention in the global warnings list
+            warnings_list.append(Msg.WARN_INJECTED_PK.format(table=table_name, pk=standard_pk))
 
         for col in data['columns']:
             if not col['name'].strip():
@@ -121,7 +128,8 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
     if alter_statements:
         sql_lines.append("\n" + "\n".join(alter_statements))
 
-    return "\n".join(sql_lines)
+    # Return BOTH the final SQL string AND the captured warnings
+    return "\n".join(sql_lines), warnings_list
 
 def get_sql_type(raw_type):
     """ Helper to map UML raw types to SQL types for the Audit Report """
