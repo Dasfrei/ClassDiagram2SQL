@@ -64,7 +64,7 @@ def validate_model(classes_dict, relationships_list):
         c_name = data['table_name'].upper()
         seen_attrs = set()
         
-        user_attrs = [c for c in data.get('columns', []) if not c.get('is_pk') and not c.get('is_fk')]
+        user_attrs = data.get('columns', [])
         if not user_attrs:
             warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
 

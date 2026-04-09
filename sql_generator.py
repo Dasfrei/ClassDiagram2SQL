@@ -297,8 +297,6 @@ def generate_audit_report(classes_dict, metadata):
     # Return the generated string to be printed or saved
     return "\n".join(report_lines)
 
-    return "\n".join(report_lines), all_warnings
-
 def save_sql_file(sql_content, filename="database_schema.sql"):
     """
     Saves the final SQL buffer to a file on disk.

@@ -85,6 +85,8 @@ def convert_xml():
             return jsonify({'error': str(ve)}), 400
             
         except Exception as e:
+            import traceback
+            traceback.print_exc() # Prints the exact line of the crash in your terminal
             return jsonify({'error': f"Internal server error: {str(e)}"}), 500
             
         finally:
