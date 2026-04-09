@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import filedialog
 
 # Import Phase 1 (The Reader)
-from parser_xml import parse_simple, parse_relationships
+from parser_signavio import parse_simple, parse_relationships
 
 # Import Phase 1.5 (The Strict Gatekeeper)
 import validator

@@ -4,7 +4,7 @@ import datetime
 from werkzeug.utils import secure_filename  # NEW: Security import to prevent Path Traversal
 
 # Import custom modules
-import parser_xml
+import parser_signavio
 import validator
 import rules_engine
 import sql_generator
@@ -43,8 +43,8 @@ def convert_xml():
             global_warnings = []
             
             # 1. PARSE
-            classes_dict, parse_warns_1 = parser_xml.parse_simple(filepath)
-            relationships_list, parse_warns_2 = parser_xml.parse_relationships(filepath)
+            classes_dict, parse_warns_1 = parser_signavio.parse_simple(filepath)
+            relationships_list, parse_warns_2 = parser_signavio.parse_relationships(filepath)
             global_warnings.extend(parse_warns_1 + parse_warns_2)
             
             # 2. STRICT VALIDATION
