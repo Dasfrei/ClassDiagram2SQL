@@ -139,24 +139,7 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
     # Return BOTH the final SQL string AND the captured warnings
     return "\n".join(sql_lines), warnings_list
 
-def get_sql_type(raw_type):
-    """ Helper to map UML raw types to SQL types for the Audit Report """
-    raw_type = str(raw_type).lower()
-    
-    if "varchar" in raw_type:
-        match = re.search(r'varchar\s*\((\d+)\)', raw_type)
-        length = match.group(1) if match else "255"
-        return f"varchar({length})"
-        
-    elif "string" in raw_type: return "varchar(255)"
-    elif "int" in raw_type or "integer" in raw_type: return "integer"
-    elif "double" in raw_type or "decimal" in raw_type: return "numeric(10,2)"
-    elif "boolean" in raw_type: return "boolean"
-    elif "date" in raw_type: return "date"
-    elif "enum" in raw_type: return "varchar(50)"
-    else: return "varchar(255)"
-
-def generate_audit_report(classes_dict, metadata):
+def generate_audit_report(classes_dict, metadata, dialect="ansi"):
     """
     Generates a detailed text report with advanced statistics, warnings, and the data dictionary.
     """
@@ -219,13 +202,20 @@ def generate_audit_report(classes_dict, metadata):
             if col.get('is_pk') and col.get('is_fk'):
                 pk_fk_count += 1
                 
-            # Data Type Profiling
-            sql_type = get_sql_type(col.get('type', ''))
-            if "varchar" in sql_type: type_counts["Text/String"] += 1
-            elif "integer" in sql_type: type_counts["Integer"] += 1
-            elif "numeric" in sql_type: type_counts["Decimal/Numeric"] += 1
-            elif "date" in sql_type: type_counts["Date/Time"] += 1
-            elif "boolean" in sql_type: type_counts["Boolean"] += 1
+            # Data Type Profiling (Using the dynamic dialect resolver)
+            sql_type = resolve_sql_type(col.get('type', ''), dialect)
+            sql_type_lower = sql_type.lower()
+            
+            if any(t in sql_type_lower for t in ["varchar", "char", "text", "clob"]): 
+                type_counts["Text/String"] += 1
+            elif "int" in sql_type_lower and "tinyint(1)" not in sql_type_lower: 
+                type_counts["Integer"] += 1
+            elif any(t in sql_type_lower for t in ["numeric", "decimal", "real", "double", "float"]): 
+                type_counts["Decimal/Numeric"] += 1
+            elif any(t in sql_type_lower for t in ["date", "time"]): 
+                type_counts["Date/Time"] += 1
+            elif "bool" in sql_type_lower or "tinyint(1)" in sql_type_lower: 
+                type_counts["Boolean"] += 1
 
         # Heuristic for Structural Complexity
         if pk_fk_count == 1:
@@ -244,7 +234,7 @@ def generate_audit_report(classes_dict, metadata):
     report_lines.append("==============================================================================")
     report_lines.append(f"Source File  : {metadata.get('filename', 'Unknown')}")
     report_lines.append(f"Generated On : {metadata.get('timestamp', 'Unknown')}")
-    report_lines.append("Engine       : U2S Schema") # Updated to your new brand!
+    report_lines.append(f"Engine       : U2S Schema (Dialect: {dialect.upper()})")
     report_lines.append("==============================================================================\n")
     
     report_lines.append("[1. EXECUTIVE SUMMARY]")
@@ -295,7 +285,9 @@ def generate_audit_report(classes_dict, metadata):
             
             flag_str = f" [{', '.join(flags)}]" if flags else ""
             raw_type = str(col.get('type', 'Unknown'))
-            sql_type = get_sql_type(raw_type)
+            
+            # Using the dynamic resolver instead of the hardcoded function
+            sql_type = resolve_sql_type(raw_type, dialect)
             
             report_lines.append(f"  - {col['name'].upper()} ({raw_type} > {sql_type}){flag_str}")
 
