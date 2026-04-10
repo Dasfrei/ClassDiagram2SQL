@@ -1,7 +1,6 @@
 # ==============================================================================
 # PARSER_BOUML.PY - Phase 1: The Reader (BOUML / XMI 2.x Edition)
 # ==============================================================================
-
 import xml.etree.ElementTree as ET
 import unicodedata
 import re
@@ -179,7 +178,6 @@ def parse_relationships(file_path):
 
             # B. Extract Association Ends (ownedAttribute inside a Class)
             elif xmi_type == 'uml:Property' and _get_xmi_attr(elem, 'association'):
-                # BUGFIX: Prevent processing ownedEnds here! Let Step C handle them safely.
                 if elem.tag.endswith('ownedEnd'):
                     continue
 
@@ -209,7 +207,6 @@ def parse_relationships(file_path):
                 assoc_id = _get_xmi_attr(elem, 'id')
                 assoc_name = elem.attrib.get('name', '')
                 
-                # Use list() to iterate safely in case we need to modify
                 for child in list(elem):
                     is_end = _get_xmi_attr(child, 'type') == 'uml:Property' or child.tag.endswith('ownedEnd')
                     if is_end:
@@ -224,7 +221,7 @@ def parse_relationships(file_path):
                         
                         if assoc_id not in association_ends: association_ends[assoc_id] = []
                         association_ends[assoc_id].append({
-                            'source_class': None, # We infer this later
+                            'source_class': None,
                             'target_class': target_id,
                             'lower': lower,
                             'upper': upper,
@@ -241,6 +238,27 @@ def parse_relationships(file_path):
                 if assoc_id: assoc_classes.append(assoc_id)
                 elem.clear()
 
+            # E. Extract Unsupported Relationships (Dependencies, Realizations)
+            # This ensures they are passed to the Validator, which will throw the correct educational error!
+            elif xmi_type in ['uml:Dependency', 'uml:Realization', 'uml:Usage']:
+                rel_id = _get_xmi_attr(elem, 'id')
+                source_id = elem.attrib.get('client')
+                target_id = elem.attrib.get('supplier')
+                
+                # Standardize name for the validator (e.g., "uml:Dependency" -> "Dependency")
+                rel_mapped_type = xmi_type.split(':')[-1]
+                
+                if source_id and target_id:
+                    relationships.append({
+                        "edge_id": rel_id,
+                        "type": rel_mapped_type,
+                        "source_id": source_id,
+                        "target_id": target_id,
+                        "cardinality_start": "", "cardinality_end": "",
+                        "role_start": "", "role_end": "", "name": ""
+                    })
+                elem.clear()
+
     # 5. Reconstruct the Universal Relationships
     for assoc_id, ends in association_ends.items():
         meta = next((e for e in ends if '_meta_name' in e), {'_meta_name': ''})
@@ -253,8 +271,7 @@ def parse_relationships(file_path):
             source_id = end2.get('target_class') or end1.get('source_class')
             target_id = end1.get('target_class') or end2.get('source_class')
 
-            # Defensive Check: If we couldn't resolve the connection, discard it 
-            # instead of crashing the downstream Validator
+            # Defensive Check
             if not source_id or not target_id:
                 continue
 
@@ -289,5 +306,5 @@ def parse_relationships(file_path):
                 "cardinality_start": "", "cardinality_end": "",
                 "role_start": "", "role_end": "", "name": ""
             })
-
+        
     return relationships, warnings_list

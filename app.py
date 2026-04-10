@@ -1,311 +1,114 @@
-# ==============================================================================
-# PARSER_BOUML.PY - Phase 1: The Reader (BOUML / XMI 2.x Edition)
-# ==============================================================================
+from flask import Flask, render_template, request, jsonify
+import os
+import datetime
+import traceback  # Moved to the top for PEP 8 compliance
+from werkzeug.utils import secure_filename  # Security import to prevent Path Traversal
 
-import xml.etree.ElementTree as ET
-import unicodedata
-import re
-from validator import Msg
+# Import custom modules
+import parser_factory
+import validator
+import rules_engine
+import sql_generator
 
-def slugify_name(text):
-    """Remove accents, spaces and special characters, returning pure UPPER_CASE."""
-    if not text: return ""
-    text = unicodedata.normalize('NFKD', text).encode('ASCII', 'ignore').decode('utf-8')
-    text = re.sub(r'[-\s]+', '_', text)
-    text = re.sub(r'[^\w\s]', '', text)
-    return text.upper().strip('_')
+app = Flask(__name__)
+app.config['UPLOAD_FOLDER'] = 'uploads'
 
-def _get_xmi_attr(elem, attr_suffix):
-    """Safely fetch attributes ignoring XML namespaces (e.g., xmi:id or id)."""
-    if elem is None: return None
-    for key, val in elem.attrib.items():
-        if key.endswith(attr_suffix):
-            return val
-    return None
+# Ensure the uploads directory exists before accepting files
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
-def _find_child_by_tag(elem, tag_suffix):
-    """Recursively finds the first child element matching a tag suffix."""
-    for child in elem.iter():
-        # Prevent matching the root element itself if it happens to share the suffix
-        if child is not elem and child.tag.endswith(tag_suffix):
-            return child
-    return None
+@app.route('/')
+def index():
+    return render_template('index.html')
 
-# --------------------------------------------------------
+@app.route('/convert', methods=['POST'])
+def convert_xml():
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file received.'}), 400
+        
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': 'Empty file name.'}), 400
 
-def parse_simple(file_path):
-    """
-    Parses XMI 2.x classes and attributes into tables.
-    Returns a tuple: (tables_dictionary, warnings_list)
-    """
-    tables = {}
-    warnings_list = []
-    datatypes = {}
-    
-    context = ET.iterparse(file_path, events=('start', 'end'))
-    context = iter(context)
-    try:
-        _, root = next(context)
-    except StopIteration:
-        return tables, warnings_list
+    # Retrieve the selected tool from the frontend form (defaults to 'signavio')
+    chosen_tool = request.form.get('tool', 'signavio')
 
-    for event, elem in context:
-        if event == 'end':
-            xmi_type = _get_xmi_attr(elem, 'type')
+    # Validate file extension using the dynamic logic in the parser factory
+    if file and parser_factory.is_valid_extension(file.filename, chosen_tool):
+        
+        # 1. SECURITY: Sanitize the filename to prevent Path Traversal attacks
+        safe_filename = secure_filename(file.filename)
+        filepath = os.path.join(app.config['UPLOAD_FOLDER'], safe_filename)
+        file.save(filepath)
+        
+        try:
+            chosen_dialect = request.form.get('dialect', 'ansi')
             
-            # 1. Extract Data Types globally
-            if xmi_type == 'uml:DataType':
-                dt_id = _get_xmi_attr(elem, 'id')
-                dt_name = elem.attrib.get('name', 'varchar(255)')
-                if dt_id: datatypes[dt_id] = dt_name
-                elem.clear()
-
-            # 2. Extract Standard Classes & Association Classes
-            elif xmi_type in ['uml:Class', 'uml:AssociationClass', 'uml:Interface']:
-                node_id = _get_xmi_attr(elem, 'id')
-                if not node_id: continue
-                
-                raw_name = elem.attrib.get('name', '')
-                table_name = slugify_name(raw_name)
-                
-                if not table_name:
-                    table_name = f"UNNAMED_{node_id[-4:].upper()}"
-
-                # Interface Kill Switch
-                if xmi_type == 'uml:Interface' or "INTERFACE" in table_name:
-                    warnings_list.append(Msg.WARN_INTERFACE.format(name=raw_name or table_name))
-                    elem.clear()
-                    continue
-
-                columns = []
-                seen_cols = set()
-                
-                # 3. Extract Attributes (uml:Property) inside the class
-                for child in elem:
-                    if _get_xmi_attr(child, 'type') == 'uml:Property':
-                        # Skip properties that are Association ends (they belong to relationships)
-                        if _get_xmi_attr(child, 'association'):
-                            continue
-                            
-                        col_raw = child.attrib.get('name', '')
-                        col_clean = slugify_name(col_raw)
-                        if not col_clean: continue
-                        
-                        # Handle duplicate attributes
-                        original_col_name = col_clean
-                        counter = 2
-                        while col_clean in seen_cols:
-                            col_clean = f"{original_col_name}_{counter}"
-                            counter += 1
-                        seen_cols.add(col_clean)
-                        
-                        # Extract Data Type reference
-                        type_id = None
-                        type_node = _find_child_by_tag(child, 'type')
-                        if type_node is not None:
-                            type_id = _get_xmi_attr(type_node, 'idref')
-                            if not type_id:
-                                href = type_node.attrib.get('href', '')
-                                if href: type_id = href.split('#')[-1]
-                                
-                        columns.append({
-                            "name": col_clean,
-                            "raw_type_ref": type_id
-                        })
-
-                tables[node_id] = {
-                    "raw_name": raw_name,
-                    "table_name": table_name,
-                    "columns": columns
-                }
-                elem.clear()
-                
-    # 4. Resolve XMI Data Type IDs into actual SQL Strings
-    for node_id, data in tables.items():
-        for col in data['columns']:
-            t_ref = col.pop('raw_type_ref', None)
-            if t_ref and t_ref in datatypes:
-                col['type'] = datatypes[t_ref]
-            else:
-                col['type'] = t_ref if t_ref else 'varchar(255)'
-
-    return tables, warnings_list
-
-
-def parse_relationships(file_path):
-    """
-    Extracts Generalizations, Associations, and AssociationClasses from XMI.
-    Returns a tuple: (relationships_list, warnings_list)
-    """
-    relationships = []
-    warnings_list = []
-    
-    association_ends = {} # Groups association ends by their ID
-    generalizations = []
-    assoc_classes = []
-    current_class_id = None
-
-    context = ET.iterparse(file_path, events=('start', 'end'))
-    context = iter(context)
-    try:
-        _, root = next(context)
-    except StopIteration:
-        return relationships, warnings_list
-
-    for event, elem in context:
-        # Keep track of which class we are inside for nested properties
-        if event == 'start':
-            xmi_type = _get_xmi_attr(elem, 'type')
-            if xmi_type in ['uml:Class', 'uml:AssociationClass']:
-                current_class_id = _get_xmi_attr(elem, 'id')
-
-        if event == 'end':
-            xmi_type = _get_xmi_attr(elem, 'type')
+            # --- 0. INITIALIZE GLOBAL WARNINGS LIST ---
+            global_warnings = []
             
-            # A. Extract Inheritance (Generalization)
-            if xmi_type == 'uml:Generalization':
-                gen_id = _get_xmi_attr(elem, 'id') or f"gen_{current_class_id}"
-                target_id = elem.attrib.get('general')
-                if current_class_id and target_id:
-                    generalizations.append({
-                        "edge_id": gen_id,
-                        "type": "Generalization",
-                        "source_id": current_class_id,
-                        "target_id": target_id,
-                        "cardinality_start": "", "cardinality_end": "",
-                        "role_start": "", "role_end": "", "name": ""
-                    })
-                elem.clear()
+            # --- 1. PARSE (Using the Factory) ---
+            # Get the correct parser module for the selected tool
+            active_parser = parser_factory.get_parser(chosen_tool)
 
-            # B. Extract Association Ends (ownedAttribute inside a Class)
-            elif xmi_type == 'uml:Property' and _get_xmi_attr(elem, 'association'):
-                if elem.tag.endswith('ownedEnd'):
-                    continue
-
-                assoc_id = _get_xmi_attr(elem, 'association')
-                if assoc_id:
-                    type_node = _find_child_by_tag(elem, 'type')
-                    target_id = _get_xmi_attr(type_node, 'idref') if type_node is not None else None
-                    if not target_id: target_id = elem.attrib.get('type')
-                    
-                    lower_node = _find_child_by_tag(elem, 'lowerValue')
-                    upper_node = _find_child_by_tag(elem, 'upperValue')
-                    lower = lower_node.attrib.get('value', '1') if lower_node is not None else '1'
-                    upper = upper_node.attrib.get('value', '1') if upper_node is not None else '1'
-                    
-                    if assoc_id not in association_ends: association_ends[assoc_id] = []
-                    association_ends[assoc_id].append({
-                        'source_class': current_class_id,
-                        'target_class': target_id,
-                        'lower': lower,
-                        'upper': upper,
-                        'role': elem.attrib.get('name', '')
-                    })
-                elem.clear()
-
-            # C. Extract Reverse Ends inside the standalone Association element
-            elif xmi_type == 'uml:Association':
-                assoc_id = _get_xmi_attr(elem, 'id')
-                assoc_name = elem.attrib.get('name', '')
-                
-                for child in list(elem):
-                    is_end = _get_xmi_attr(child, 'type') == 'uml:Property' or child.tag.endswith('ownedEnd')
-                    if is_end:
-                        type_node = _find_child_by_tag(child, 'type')
-                        target_id = _get_xmi_attr(type_node, 'idref') if type_node is not None else None
-                        if not target_id: target_id = child.attrib.get('type')
-                        
-                        lower_node = _find_child_by_tag(child, 'lowerValue')
-                        upper_node = _find_child_by_tag(child, 'upperValue')
-                        lower = lower_node.attrib.get('value', '1') if lower_node is not None else '1'
-                        upper = upper_node.attrib.get('value', '1') if upper_node is not None else '1'
-                        
-                        if assoc_id not in association_ends: association_ends[assoc_id] = []
-                        association_ends[assoc_id].append({
-                            'source_class': None,
-                            'target_class': target_id,
-                            'lower': lower,
-                            'upper': upper,
-                            'role': child.attrib.get('name', '')
-                        })
-                
-                if assoc_id not in association_ends: association_ends[assoc_id] = []
-                association_ends[assoc_id].append({'_meta_name': assoc_name})
-                elem.clear()
-
-            # D. Track Association Classes
-            elif xmi_type == 'uml:AssociationClass':
-                assoc_id = _get_xmi_attr(elem, 'id')
-                if assoc_id: assoc_classes.append(assoc_id)
-                elem.clear()
-
-            # E. Extract Unsupported Relationships (Dependencies, Realizations)
-            # This ensures they are passed to the Validator, which will throw the correct educational error!
-            elif xmi_type in ['uml:Dependency', 'uml:Realization', 'uml:Usage']:
-                rel_id = _get_xmi_attr(elem, 'id')
-                source_id = elem.attrib.get('client')
-                target_id = elem.attrib.get('supplier')
-                
-                # Standardize name for the validator (e.g., "uml:Dependency" -> "Dependency")
-                rel_mapped_type = xmi_type.split(':')[-1]
-                
-                if source_id and target_id:
-                    relationships.append({
-                        "edge_id": rel_id,
-                        "type": rel_mapped_type,
-                        "source_id": source_id,
-                        "target_id": target_id,
-                        "cardinality_start": "", "cardinality_end": "",
-                        "role_start": "", "role_end": "", "name": ""
-                    })
-                elem.clear()
-
-    # 5. Reconstruct the Universal Relationships
-    for assoc_id, ends in association_ends.items():
-        meta = next((e for e in ends if '_meta_name' in e), {'_meta_name': ''})
-        real_ends = [e for e in ends if '_meta_name' not in e]
-
-        if len(real_ends) >= 2:
-            end1, end2 = real_ends[0], real_ends[1]
+            # Sniff the file content to prevent Tool Mismatch confusion!
+            format_error = parser_factory.sniff_file_format(filepath, chosen_tool)
+            if format_error:
+                raise ValueError(format_error)
             
-            # XMI links are cross-referenced: end1 connects to target_class
-            source_id = end2.get('target_class') or end1.get('source_class')
-            target_id = end1.get('target_class') or end2.get('source_class')
-
-            # Defensive Check
-            if not source_id or not target_id:
-                continue
-
-            def format_card(lower, upper):
-                if lower == upper: return lower
-                if upper == '*': return '*' if lower == '0' else f"{lower}..*"
-                return f"{lower}..{upper}"
-
-            relationships.append({
-                "edge_id": assoc_id,
-                "type": "UndirectedAssociation",
-                "source_id": source_id,
-                "target_id": target_id,
-                "cardinality_start": format_card(end2['lower'], end2['upper']),
-                "cardinality_end": format_card(end1['lower'], end1['upper']),
-                "role_start": end2['role'],
-                "role_end": end1['role'],
-                "name": slugify_name(meta['_meta_name'])
+            # Execute parsing using the dynamically selected module
+            classes_dict, parse_warns_1 = active_parser.parse_simple(filepath)
+            relationships_list, parse_warns_2 = active_parser.parse_relationships(filepath)
+            global_warnings.extend(parse_warns_1 + parse_warns_2)
+            
+            # 2. STRICT VALIDATION
+            val_warnings = validator.validate_model(classes_dict, relationships_list)
+            global_warnings.extend(val_warnings)
+            
+            # 3. RULES ENGINE
+            processed_classes, rule_warnings = rules_engine.apply_relational_rules(classes_dict, relationships_list)
+            global_warnings.extend(rule_warnings)
+            
+            # Formats for timestamps and filenames
+            now = datetime.datetime.now().astimezone()
+            readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
+            compact_date = now.strftime("%Y%m%d")
+            base_filename = os.path.splitext(safe_filename)[0]
+            
+            metadata = {
+                "filename": file.filename,
+                "timestamp": readable_time,
+                "warnings": global_warnings # The SQL Generator now receives everything for the Audit Report
+            }
+            
+            # 4. GENERATE OUTPUTS
+            sql_code, sql_warnings = sql_generator.generate_sql(classes_dict, metadata, dialect=chosen_dialect)
+            global_warnings.extend(sql_warnings)
+            
+            audit_text = sql_generator.generate_audit_report(classes_dict, metadata)
+            
+            return jsonify({
+                'sql': sql_code,
+                'audit': audit_text,
+                'base_name': base_filename,
+                'compact_date': compact_date,
+                'schema_data': processed_classes,
+                'warnings': global_warnings # The Frontend receives all aggregated messages!
             })
+        except ValueError as ve:
+            return jsonify({'error': str(ve)}), 400
+            
+        except Exception as e:
+            traceback.print_exc() # Prints the exact line of the crash in your terminal
+            return jsonify({'error': f"Internal server error: {str(e)}"}), 500
+            
+        finally:
+            # 2. CLEANUP: The file is deleted regardless of success or failure!
+            # This replaces the need to scatter os.remove() throughout the try/except blocks.
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            
+    # Updated error message to be generic and adapt to the tool being used
+    return jsonify({'error': 'Invalid format or unsupported file extension for the selected tool.'}), 400
 
-    relationships.extend(generalizations)
-
-    # 6. Emulate Annotation Edges for Association Classes
-    for ac_id in assoc_classes:
-        rel = next((r for r in relationships if r['edge_id'] == ac_id), None)
-        if rel:
-            relationships.append({
-                "edge_id": f"anno_{ac_id}",
-                "type": "Annotation Edge",
-                "source_id": ac_id,
-                "target_id": rel['source_id'], 
-                "cardinality_start": "", "cardinality_end": "",
-                "role_start": "", "role_end": "", "name": ""
-            })
-
-    return relationships, warnings_list
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)
