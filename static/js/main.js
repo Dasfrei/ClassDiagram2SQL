@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const dropText = document.getElementById("dropText");
     const uploadForm = document.getElementById("uploadForm");
     
+    const toolSelect = document.getElementById("source-tool"); // NEW: Tool selector
     const dialectSelect = document.getElementById("sql-dialect");
     const statusArea = document.getElementById("statusArea");
     const statusTitle = document.getElementById("statusTitle");
@@ -60,8 +61,8 @@ document.addEventListener("DOMContentLoaded", function () {
             if (schemaSearch) schemaSearch.value = "";
 
         } else {
-            // Default dropzone text
-            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your Signavio XML file here<br>or click to browse`;
+            // Default dropzone text updated to be universal
+            dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your XML/XMI file here<br>or click to browse`;
             dropZone.classList.remove("file-selected");
         }
     }
@@ -87,30 +88,29 @@ document.addEventListener("DOMContentLoaded", function () {
     
     fileInput.addEventListener("change", updateFileDisplay);
 
-    // Auto-submit when dialect is changed
-    if (dialectSelect) {
-        dialectSelect.addEventListener("change", () => {
-            if (fileInput.files.length > 0) {
-                uploadForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-            }
-        });
+    // --- Auto-submit Triggers ---
+    // Automatically re-generate SQL if the user changes the Dialect or Tool after uploading
+    function triggerAutoSubmit() {
+        if (fileInput.files.length > 0) {
+            uploadForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+        }
     }
+
+    if (dialectSelect) dialectSelect.addEventListener("change", triggerAutoSubmit);
+    if (toolSelect) toolSelect.addEventListener("change", triggerAutoSubmit); // NEW: Listen to tool changes
 
     // --- Form Submission ---
     uploadForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         
         if (!fileInput.files.length) {
-            showStatus("error", "Error", "Please select an XML file before generating SQL.");
+            showStatus("error", "Error", "Please select an XML/XMI file before generating SQL.");
             return;
         }
 
-        const formData = new FormData();
-        formData.append("file", fileInput.files[0]);
-        
-        if (dialectSelect) {
-            formData.append("dialect", dialectSelect.value);
-        }
+        // Using native FormData with the form element automatically captures all inputs
+        // that have a 'name' attribute (file, tool, dialect). This is cleaner and safer!
+        const formData = new FormData(uploadForm);
 
         const btnConvert = document.getElementById("btnConvert");
         const originalBtnText = btnConvert.innerText;
@@ -168,9 +168,13 @@ document.addEventListener("DOMContentLoaded", function () {
     // --- Helper Functions ---
     function showStatus(type, title, message) {
         statusArea.classList.remove("d-none", "alert-danger", "alert-success", "alert-warning");
-        if (type === "error") statusArea.classList.add("alert-danger");
-        else if (type === "warning") statusArea.classList.add("alert-warning");
-        else statusArea.classList.add("alert-success");
+        if (type === "error") {
+            statusArea.classList.add("alert-danger");
+        } else if (type === "warning") {
+            statusArea.classList.add("alert-warning");
+        } else {
+            statusArea.classList.add("alert-success");
+        }
         statusTitle.innerText = title;
         statusMessage.innerHTML = message;
     }

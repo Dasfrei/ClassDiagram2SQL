@@ -1,8 +1,10 @@
 # ==============================================================================
 # PARSER_FACTORY.PY - The Tool Router
 # ==============================================================================
+from fileinput import filename
+
 import parser_signavio
-# import tool2   <-- Future implementation
+import parser_bouml
 # import tool3 ..
 
 # Central registry of supported tools
@@ -11,10 +13,10 @@ SUPPORTED_TOOLS = {
         "name": "SAP Signavio (XML)",
         "module": parser_signavio
     },
-    # "staruml": {
-    #     "name": "StarUML (XMI)",
-    #     "module": parser_staruml
-    # }
+    "bouml": {                 
+        "name": "BOUML (XMI)",
+        "module": parser_bouml
+    }
 }
 
 def get_parser(tool_key):

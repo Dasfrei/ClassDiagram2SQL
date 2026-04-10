@@ -4,8 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>U2S Ambral - UML to SQL Engine</title>
+    <title>U2S Ambral - Universal UML to SQL Engine</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -25,8 +26,8 @@
                 <div class="p-4 bg-white border rounded shadow-sm">
                     <h4 class="text-primary">About this Tool</h4>
                     <p class="mb-0">
-                        This engine is designed to bridge the gap between conceptual modeling and database implementation.
-                        It imports <strong>UML Class Diagrams exported as XML from SAP Signavio</strong> and validates
+                        This engine bridges the gap between conceptual modeling and database implementation.
+                        It imports <strong>UML Class Diagrams exported as XML/XMI from SAP Signavio or BOUML</strong> and validates
                         them against strict relational database integrity rules (PKs, FKs, Multiplicity, Inheritance).
                         If the model is structurally sound, it automatically generates the corresponding DDL <strong>SQL script</strong>.
                     </p>
@@ -43,14 +44,22 @@
                             <div class="drop-zone mt-3 mb-3" id="dropZone">
                                 <span id="dropText">
                                     <i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>
-                                    Drag & Drop your SAP Signavio XML file here<br>or click to browse (.xml, .xmi)
+                                    Drag & Drop your XML/XMI file here<br>or click to browse (.xml, .xmi)
                                 </span>
-                                <input type="file" id="xmlFile" name="file" accept=".xml" class="d-none">
+                                <input type="file" id="xmlFile" name="file" accept=".xml,.xmi" class="d-none">
                             </div>
 
                             <div class="mb-3 p-3 bg-light border rounded">
+                                <label for="source-tool" class="form-label fw-bold text-dark mb-1">
+                                    🛠️ Source Tool:
+                                </label>
+                                <select id="source-tool" name="tool" class="form-select border-secondary shadow-sm mb-3">
+                                    <option value="signavio" selected>SAP Signavio (.xml)</option>
+                                    <option value="bouml">BOUML (.xmi)</option>
+                                </select>
+
                                 <label for="sql-dialect" class="form-label fw-bold text-dark mb-1">
-                                    ⚙️ Target Engine:
+                                    ⚙️ Target SQL Engine:
                                 </label>
                                 <select id="sql-dialect" name="dialect" class="form-select border-secondary shadow-sm">
                                     <option value="ansi" selected>ANSI SQL (Universal Standard)</option>
@@ -76,32 +85,40 @@
                             <button class="accordion-button collapsed bg-secondary text-white fw-bold" type="button"
                                 data-bs-toggle="collapse" data-bs-target="#collapseOne" aria-expanded="false"
                                 aria-controls="collapseOne">
-                                📘 Signavio Quick Guide & Best Practices
+                                📘 Tool Quick Guide & Best Practices
                             </button>
                         </h2>
                         <div id="collapseOne" class="accordion-collapse collapse" aria-labelledby="headingOne"
                             data-bs-parent="#guideAccordion">
                             <div class="accordion-body text-dark" style="font-size: 0.95rem; line-height: 1.6;">
 
-                                <h6 class="fw-bold mb-2">How to Export from Signavio:</h6>
-                                <ol class="mb-4 ps-3">
-                                    <li>Open your UML Class diagram in the editor.</li>
-                                    <li>Go to the top menu: <strong>Import / Export</strong>.</li>
+                                <h6 class="fw-bold mb-2 text-primary">How to Export from SAP Signavio:</h6>
+                                <ol class="mb-3 ps-3">
+                                    <li>Open your UML Class diagram.</li>
+                                    <li>Go to top menu: <strong>Import / Export</strong>.</li>
                                     <li>Select <strong>Export XML</strong> (or RDF/XML).</li>
-                                    <li>Download the <code>.xml</code> file and upload it here.</li>
+                                    <li>Upload the <code>.xml</code> file here.</li>
                                 </ol>
 
-                                <h6 class="fw-bold mb-2">Modeling Rules for SQL:</h6>
+                                <h6 class="fw-bold mb-2 text-primary">How to Export from BOUML:</h6>
+                                <ol class="mb-4 ps-3">
+                                    <li>Open your project in BOUML.</li>
+                                    <li>Go to top menu: <strong>Tools</strong>.</li>
+                                    <li>Select <strong>Generate XMI 2.1</strong>.</li>
+                                    <li>Upload the <code>.xmi</code> file here.</li>
+                                </ol>
+
+                                <h6 class="fw-bold mb-2">Universal Modeling Rules:</h6>
                                 <ul class="mb-0 ps-3">
-                                    <li class="mb-2"><strong>Foreign Keys (1:1, 1:N):</strong> Use <span class="badge bg-light text-dark border">Undirected Association</span>.</li>
-                                    <li class="mb-2"><strong>Inheritance:</strong> Use <span class="badge bg-light text-dark border">Generalization</span>. The child table will use the parent's PK as its own PK/FK.</li>
-                                    <li class="mb-2"><strong>Association Classes (N:M):</strong> Draw the N:M association line, create a class for the attributes, and link them using an <span class="badge bg-light text-dark border">Annotation Edge</span>.</li>
-                                    <li class="mb-3"><strong>Data Types:</strong> Ensure attributes have standard types (e.g., Integer, String, Date). Unrecognized types default to <code>varchar(255)</code>.</li>
+                                    <li class="mb-2"><strong>Foreign Keys (1:1, 1:N):</strong> Use standard undirected Associations.</li>
+                                    <li class="mb-2"><strong>Inheritance:</strong> Use Generalization. The child table will use the parent's PK as its own PK/FK.</li>
+                                    <li class="mb-2"><strong>Association Classes (N:M):</strong> Draw the N:M association, create an attribute class, and link them.</li>
+                                    <li class="mb-3"><strong>Data Types:</strong> Ensure attributes have standard types (e.g., Integer, String). Unknown types fallback to <code>varchar(255)</code>.</li>
                                     <li class="pt-3 border-top" style="list-style-type: none; margin-left: -1rem;">
                                         <span class="text-danger fw-bold">⚠️ Strictly Avoid:</span>
                                         <strong>Directed Association</strong> (arrows), <strong>Dependency</strong>,
                                         <strong>Realization</strong>, and <strong>n-ary Association</strong>.<br>
-                                        <span class="text-muted" style="font-size: 0.85rem;">These represent abstract concepts or logic dependencies that do not map directly to standard Foreign Keys in a relational database.</span>
+                                        <span class="text-muted" style="font-size: 0.85rem;">These represent abstract dependencies that do not map directly to relational Foreign Keys.</span>
                                     </li>
                                 </ul>
 
@@ -143,11 +160,11 @@
                                 <input type="text" id="schemaSearch" class="form-control border-primary shadow-sm" placeholder="🔍 Search tables or columns...">
                             </div>
 
-                            <div id="treeOutput" class="text-muted">Waiting for XML file...</div>
+                            <div id="treeOutput" class="text-muted">Waiting for XML/XMI file...</div>
                         </div>
 
                         <div class="tab-pane fade h-100" id="sql" role="tabpanel">
-                            <pre class="m-0 h-100"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML file...</code></pre>
+                            <pre class="m-0 h-100"><code id="sqlOutput" class="language-sql code-container d-block p-3 text-muted">Waiting for XML/XMI file...</code></pre>
                         </div>
 
                     </div>
@@ -160,7 +177,7 @@
         <div class="container" style="font-size: 0.85rem;">
             <p class="mb-1">&copy; 2026 U2S Ambral. All rights reserved.</p>
             <p class="mb-0 text-muted">
-                Developed by: <strong>[Your Name/Team]</strong> | Engine Architecture: <strong>Signavio to SQL</strong>
+                Developed by: <strong>[Your Name/Team]</strong> | Engine Architecture: <strong>Universal UML to SQL Factory</strong>
             </p>
         </div>
     </footer>
