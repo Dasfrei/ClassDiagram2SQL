@@ -4,10 +4,11 @@ import datetime
 from werkzeug.utils import secure_filename  # NEW: Security import to prevent Path Traversal
 
 # Import custom modules
-import parser_signavio
+import parser_factory
 import validator
 import rules_engine
 import sql_generator
+import traceback
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'uploads'
@@ -28,8 +29,11 @@ def convert_xml():
     if file.filename == '':
         return jsonify({'error': 'Empty file name.'}), 400
 
-    # Validate file extension (Strictly Signavio XML)
-    if file and file.filename.lower().endswith('.xml'):
+    # Retrieve the selected tool from the frontend form (defaults to 'signavio')
+    chosen_tool = request.form.get('tool', 'signavio')
+
+    # Validate file extension using the dynamic logic in the parser factory
+    if file and parser_factory.is_valid_extension(file.filename, chosen_tool):
         
         # 1. SECURITY: Sanitize the filename to prevent Path Traversal attacks
         safe_filename = secure_filename(file.filename)
@@ -39,12 +43,16 @@ def convert_xml():
         try:
             chosen_dialect = request.form.get('dialect', 'ansi')
             
-            # --- 0. INICIAR A LISTA GLOBAL DE AVISOS ---
+            # --- 0. INITIALIZE GLOBAL WARNINGS LIST ---
             global_warnings = []
             
-            # 1. PARSE
-            classes_dict, parse_warns_1 = parser_signavio.parse_simple(filepath)
-            relationships_list, parse_warns_2 = parser_signavio.parse_relationships(filepath)
+            # --- 1. PARSE (Using the Factory) ---
+            # Get the correct parser module for the selected tool
+            active_parser = parser_factory.get_parser(chosen_tool)
+            
+            # Execute parsing using the dynamically selected module
+            classes_dict, parse_warns_1 = active_parser.parse_simple(filepath)
+            relationships_list, parse_warns_2 = active_parser.parse_relationships(filepath)
             global_warnings.extend(parse_warns_1 + parse_warns_2)
             
             # 2. STRICT VALIDATION
@@ -64,7 +72,7 @@ def convert_xml():
             metadata = {
                 "filename": file.filename,
                 "timestamp": readable_time,
-                "warnings": global_warnings # O SQL Generator agora recebe tudo para o Audit Report
+                "warnings": global_warnings # The SQL Generator now receives everything for the Audit Report
             }
             
             # 4. GENERATE OUTPUTS
@@ -79,13 +87,13 @@ def convert_xml():
                 'base_name': base_filename,
                 'compact_date': compact_date,
                 'schema_data': processed_classes,
-                'warnings': global_warnings # O Frontend recebe todas as mensagens!
+                'warnings': global_warnings # The Frontend receives all aggregated messages!
             })
         except ValueError as ve:
             return jsonify({'error': str(ve)}), 400
             
         except Exception as e:
-            import traceback
+            
             traceback.print_exc() # Prints the exact line of the crash in your terminal
             return jsonify({'error': f"Internal server error: {str(e)}"}), 500
             
@@ -95,7 +103,8 @@ def convert_xml():
             if os.path.exists(filepath):
                 os.remove(filepath)
             
-    return jsonify({'error': 'Invalid format. Please upload an SAP Signavio exported XML file.'}), 400
+    # Updated error message to be generic and adapt to the tool being used
+    return jsonify({'error': 'Invalid format or unsupported file extension for the selected tool.'}), 400
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)

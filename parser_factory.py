@@ -2,8 +2,8 @@
 # PARSER_FACTORY.PY - The Tool Router
 # ==============================================================================
 import parser_signavio
-# import parser_staruml   <-- Future implementation
-# import parser_drawio    <-- Future implementation
+# import tool2   <-- Future implementation
+# import tool3 ..
 
 # Central registry of supported tools
 SUPPORTED_TOOLS = {
@@ -35,7 +35,7 @@ def get_parser(tool_key):
 def is_valid_extension(filename, tool_key):
     """
     Validates the file extension according to the selected tool.
-    (e.g., Signavio uses .xml, StarUML uses .xmi or .mdj)
+    (e.g., Signavio uses .xml)
     """
     # For now, we assume everything uses XML/XMI, but you can expand the logic here
     # to check against specific tools (e.g., if tool_key == 'signavio': return endswith('.xml'))
