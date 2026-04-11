@@ -14,12 +14,12 @@ class Msg:
     ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line is not connected to a class at both ends."
-    ERR_UNSUPPORTED_REL = "Modeling Error: Relationship '{rel_type}' is not supported. Use 'Undirected Association' for Foreign Keys."
+    ERR_UNSUPPORTED_REL = "Modeling Error: Unsupported relationship '{rel_type}' found between '{src}' and '{tgt}'. Use 'Undirected Association' instead. (Tip: If you already deleted this in BOUML, make sure to delete it from the Project Browser tree on the left and not just the diagram screen.)"
     ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
     ERR_CARD_SYNTAX = "Modeling Error: Invalid cardinality '{card}' between '{src}' and '{tgt}'. Use '1', '*', '0..1', etc."
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
-    ERR_AMBIGUOUS_REL = "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique."
+    ERR_AMBIGUOUS_REL = "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique. (Tip: If you already deleted this in BOUML, make sure to delete it from the Project Browser tree on the left and not just the diagram screen.)"
 
     # ------------------ WARNINGS (Auto-Corrections) -----------------------
     WARN_NORMALIZATION = "[Rename] Class '{raw}' was cleaned to '{clean}' for SQL safety."
@@ -102,7 +102,11 @@ def validate_model(classes_dict, relationships_list):
         connected_nodes.add(tgt_id)
 
         if rel_type not in sql_supported:
-            raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(rel_type=rel_type))
+            raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(
+                rel_type=rel_type, 
+                src=src_name, 
+                tgt=tgt_name
+            ))
 
         if rel_type == 'Generalization' and (rel.get('cardinality_start') or rel.get('cardinality_end')):
             raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))

@@ -44,20 +44,19 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
         col_defs = []
         pk_cols = []
 
-      # Check if a primary key was defined in the diagram
+        # Check if a primary key was defined in the diagram
         pk_found = any(col.get('is_pk') for col in data['columns'])
         
         # Injects a default Primary Key if none was found (Safety fallback)
         if not pk_found:
             standard_pk = f"{table_name}_ID"
-            col_defs.append(f"   {standard_pk.ljust(35)} integer         not null")
-            pk_cols.append(standard_pk)
             
             # Record the intervention in the global warnings list
             warnings_list.append(Msg.WARN_INJECTED_PK.format(table=table_name, pk=standard_pk))
             
             # This ensures the Audit Report and any future logic naturally iterates
             # over the newly created Primary Key without needing hacky workarounds.
+            # FIX: Removed the manual col_defs.append to prevent duplicating the column!
             data['columns'].insert(0, {
                 "name": standard_pk,
                 "type": "integer not null",

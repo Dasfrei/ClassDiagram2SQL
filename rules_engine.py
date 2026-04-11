@@ -278,7 +278,8 @@ def apply_relational_rules(classes_dict, relationships_list):
         
         # Generalization translates to an identifying 1:1 relationship
         if rel_type == 'Generalization':
-            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, is_pk=True)
+            # FIX: The Child class (source_id) receives the Foreign Key from the Parent class (target_id)
+            inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, is_pk=True)
             
         elif rel_type in valid_rel_types:
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
