@@ -101,8 +101,11 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
                 
                 # Prevent database length limits crash (Max 63 characters for Postgres/MySQL)
                 if len(constraint_name) > 63:
+                    original_name = constraint_name # Grava o original
                     hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
                     constraint_name = f"{constraint_name[:56]}_{hash_str}"
+                    # Dispara o aviso
+                    warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_name, hashed=constraint_name))
                 
                 ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
                 delete_rule = "restrict" 
@@ -124,8 +127,11 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
             
             # Prevent PK name length crash
             if len(pk_constraint_name) > 63:
+                original_pk_name = pk_constraint_name # Grava o original
                 hash_str = hashlib.md5(pk_constraint_name.encode()).hexdigest()[:6]
                 pk_constraint_name = f"{pk_constraint_name[:56]}_{hash_str}"
+                # Dispara o aviso
+                warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_pk_name, hashed=pk_constraint_name))
                 
             sql_lines.append(f"   constraint {pk_constraint_name} primary key ({', '.join(unique_pks)})")
             

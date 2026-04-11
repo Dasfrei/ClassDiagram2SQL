@@ -13,25 +13,41 @@ class Msg:
     ERR_RESERVED_CLASS = "Modeling Error: '{name}' is a reserved SQL keyword. Please rename this class."
     ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
-    ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line is not connected to a class at both ends."
-    ERR_UNSUPPORTED_REL = "Modeling Error: Unsupported relationship '{rel_type}' found between '{src}' and '{tgt}'. Use 'Undirected Association' instead. (Tip: If you already deleted this in BOUML, make sure to delete it from the Project Browser tree on the left and not just the diagram screen.)"
+    
+    # Atualizado com o Edge ID
+    ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
+    
+    # Formatados com múltiplas linhas e textos universais
+    ERR_UNSUPPORTED_REL = (
+        "Modeling Error: Unsupported relationship '{rel_type}' found between '{src}' and '{tgt}'.\n"
+        "-> Solution: Use 'Undirected Association' instead.\n"
+        "-> Tip: If you already deleted this, make sure it was removed from the underlying model tree/explorer, not just erased from the visual canvas."
+    )
     ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
     ERR_CARD_SYNTAX = "Modeling Error: Invalid cardinality '{card}' between '{src}' and '{tgt}'. Use '1', '*', '0..1', etc."
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
-    ERR_AMBIGUOUS_REL = "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique. (Tip: If you already deleted this in BOUML, make sure to delete it from the Project Browser tree on the left and not just the diagram screen.)"
+    
+    # Formatado com múltiplas linhas
+    ERR_AMBIGUOUS_REL = (
+        "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique.\n"
+        "-> Tip: If you meant to delete the extra lines, ensure you removed them from the project's data tree/explorer, not just the visual canvas."
+    )
 
     # ------------------ WARNINGS (Auto-Corrections) -----------------------
     WARN_NORMALIZATION = "[Rename] Class '{raw}' was cleaned to '{clean}' for SQL safety."
     WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. Only an ID will be generated."
     WARN_TYPE_FALLBACK = "[Type] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
-    
-    # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
     WARN_DE_TWISTER = "[Auto-Correction] Swapped Role and Cardinality fields detected and fixed on relationship '{name}'."
     WARN_INTERFACE = "[Ignored] The class '{name}' was ignored because it is marked as an Interface."
     WARN_COLLISION = "[Auto-Correction] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
     WARN_JUNCTION = "[Schema Evolution] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
     WARN_INJECTED_PK = "[Auto-Correction] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
+    
+    # NOVAS MENSAGENS AQUI:
+    WARN_TRUNCATION = "[Name Truncated] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
+    WARN_SELF_REF = "[Recursive Relationship] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
+    WARN_MISSING_CARD = "[Assumed Cardinality] The relationship between '{src}' and '{tgt}' had missing cardinalities. The engine assumed '1 to N' by default."
 
 
 def validate_model(classes_dict, relationships_list):
@@ -96,7 +112,10 @@ def validate_model(classes_dict, relationships_list):
         tgt_name = classes_dict.get(tgt_id, {}).get('table_name', 'Unknown')
 
         if not src_id or not tgt_id:
-            raise ValueError(Msg.ERR_DANGLING_REL.format(rel_type=rel_type))
+            raise ValueError(Msg.ERR_DANGLING_REL.format(
+                rel_type=rel_type, 
+                edge_id=rel.get('edge_id', 'Unknown')
+            ))
         
         connected_nodes.add(src_id)
         connected_nodes.add(tgt_id)

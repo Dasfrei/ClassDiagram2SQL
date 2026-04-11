@@ -275,6 +275,18 @@ def apply_relational_rules(classes_dict, relationships_list):
 
         c_start = rel.get('cardinality_start', '')
         c_end = rel.get('cardinality_end', '')
+
+        if rel_type in valid_rel_types:
+            src_name = classes_dict.get(rel['source_id'], {}).get('table_name', 'Unknown')
+            tgt_name = classes_dict.get(rel['target_id'], {}).get('table_name', 'Unknown')
+            
+            # Missing Cardinalities Check
+            if not c_start and not c_end:
+                warnings_list.append(Msg.WARN_MISSING_CARD.format(src=src_name, tgt=tgt_name))
+                
+            # Self-Referencing Check
+            if rel['source_id'] == rel['target_id']:
+                warnings_list.append(Msg.WARN_SELF_REF.format(table=src_name))
         
         # Generalization translates to an identifying 1:1 relationship
         if rel_type == 'Generalization':
