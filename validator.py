@@ -74,7 +74,14 @@ def validate_model(classes_dict, relationships_list):
         if raw_name and raw_name.upper() != name:
             warnings_list.append(Msg.WARN_NORMALIZATION.format(raw=raw_name, clean=name))
 
-    valid_types = ['string', 'varchar', 'int', 'integer', 'double', 'decimal', 'boolean', 'date', 'datetime', 'text', 'clob', 'blob', 'timestamp']
+    valid_types = [
+        'string', 'varchar', 'nvarchar', 'char', 'text', 'clob', 
+        'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint', 
+        'decimal', 'numeric', 'double', 'real', 'float', 
+        'boolean', 'bool', 
+        'date', 'time', 'datetime', 'timestamp', 'year', 
+        'blob', 'binary', 'varbinary', 'json', 'uuid', 'enum'
+    ]
     
     for node_id, data in classes_dict.items():
         c_name = data['table_name'].upper()
