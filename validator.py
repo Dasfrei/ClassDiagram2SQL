@@ -14,10 +14,10 @@ class Msg:
     ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
     
-    # Atualizado com o Edge ID
+    # Updated with Edge ID for better traceability
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
     
-    # Formatados com múltiplas linhas e textos universais
+    # Multi-line formatted messages with universal tool language
     ERR_UNSUPPORTED_REL = (
         "Modeling Error: Unsupported relationship '{rel_type}' found between '{src}' and '{tgt}'.\n"
         "-> Solution: Use 'Undirected Association' instead.\n"
@@ -28,26 +28,29 @@ class Msg:
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
     
-    # Formatado com múltiplas linhas
+    # Multi-line formatted message for ambiguous relationships
     ERR_AMBIGUOUS_REL = (
         "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique.\n"
         "-> Tip: If you meant to delete the extra lines, ensure you removed them from the project's data tree/explorer, not just the visual canvas."
     )
 
-    # ------------------ WARNINGS (Auto-Corrections) -----------------------
-    WARN_NORMALIZATION = "[Rename] Class '{raw}' was cleaned to '{clean}' for SQL safety."
+    # ------------------ WARNINGS (Engine Interventions) -----------------------
+    # Naming and Type fallbacks
+    WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
     WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. Only an ID will be generated."
-    WARN_TYPE_FALLBACK = "[Type] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
-    WARN_DE_TWISTER = "[Auto-Correction] Swapped Role and Cardinality fields detected and fixed on relationship '{name}'."
-    WARN_INTERFACE = "[Ignored] The class '{name}' was ignored because it is marked as an Interface."
-    WARN_COLLISION = "[Auto-Correction] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
-    WARN_JUNCTION = "[Schema Evolution] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
-    WARN_INJECTED_PK = "[Auto-Correction] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
+    WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     
-    # NOVAS MENSAGENS AQUI:
-    WARN_TRUNCATION = "[Name Truncated] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
-    WARN_SELF_REF = "[Recursive Relationship] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
-    WARN_MISSING_CARD = "[Assumed Cardinality] The relationship between '{src}' and '{tgt}' had missing cardinalities. The engine assumed '1 to N' by default."
+    # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
+    WARN_DE_TWISTER = "[Fields Swapped] Swapped Role and Cardinality fields detected and fixed on relationship '{name}'."
+    WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
+    WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
+    WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
+    WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
+    
+    # Advanced structural interventions
+    WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
+    WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
+    WARN_MISSING_CARD = "[1:N Assumed] The relationship between '{src}' and '{tgt}' had missing cardinalities. The engine assumed '1 to N' by default."
 
 
 def validate_model(classes_dict, relationships_list):
