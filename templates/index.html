@@ -16,7 +16,7 @@
 
     <nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
         <div class="container-fluid container">
-            <span class="navbar-brand mb-0 h1">⚙️ U2S Ambral Engine</span>
+            <span class="navbar-brand mb-0 h1">MoldaSQL - UML to SQL Generator</span>
         </div>
     </nav>
 
@@ -26,10 +26,8 @@
                 <div class="p-4 bg-white border rounded shadow-sm">
                     <h4 class="text-primary">About this Tool</h4>
                     <p class="mb-0">
-                        This engine bridges the gap between conceptual modeling and database implementation.
-                        It imports <strong>UML Class Diagrams exported as XML/XMI from SAP Signavio or BOUML</strong> and validates
-                        them against strict relational database integrity rules (PKs, FKs, Multiplicity, Inheritance).
-                        If the model is structurally sound, it automatically generates the corresponding DDL <strong>SQL script</strong>.
+                        This tool automates the transition from conceptual UML models to physical databases. 
+                        It parses <strong>XML/XMI diagrams from SAP Signavio or BOUML</strong>, validates relational integrity (<strong>PKs, FKs, Multiplicity, Inheritance</strong>), and generates executable <strong>DDL SQL scripts</strong>.
                     </p>
                 </div>
             </div>
@@ -39,7 +37,7 @@
             <div class="col-md-5">
                 <div class="card shadow-sm mb-4">
                     <div class="card-body">
-                        <h5 class="card-title">1. Upload Diagram</h5>
+                        <h5 class="card-title">Upload Diagram</h5>
                         <form id="uploadForm">
                             <div class="drop-zone mt-3 mb-3" id="dropZone">
                                 <span id="dropText">
@@ -51,7 +49,7 @@
 
                             <div class="mb-3 p-3 bg-light border rounded">
                                 <label for="source-tool" class="form-label fw-bold text-dark mb-1">
-                                    🛠️ Source Tool:
+                                    Source Tool:
                                 </label>
                                 <select id="source-tool" name="tool" class="form-select border-secondary shadow-sm mb-3">
                                     <option value="signavio" selected>SAP Signavio (.xml)</option>
@@ -59,7 +57,7 @@
                                 </select>
 
                                 <label for="sql-dialect" class="form-label fw-bold text-dark mb-1">
-                                    ⚙️ Target SQL Engine:
+                                    Target SQL Engine:
                                 </label>
                                 <select id="sql-dialect" name="dialect" class="form-select border-secondary shadow-sm">
                                     <option value="ansi" selected>ANSI SQL (Universal Standard)</option>
@@ -85,7 +83,7 @@
                             <button class="accordion-button collapsed bg-secondary text-white fw-bold" type="button"
                                 data-bs-toggle="collapse" data-bs-target="#collapseOne" aria-expanded="false"
                                 aria-controls="collapseOne">
-                                📘 Tool Quick Guide & Best Practices
+                                Tool Quick Guide & Best Practices
                             </button>
                         </h2>
                         <div id="collapseOne" class="accordion-collapse collapse" aria-labelledby="headingOne"
@@ -94,17 +92,18 @@
 
                                 <h6 class="fw-bold mb-2 text-primary">How to Export from SAP Signavio:</h6>
                                 <ol class="mb-3 ps-3">
-                                    <li>Open your UML Class diagram.</li>
-                                    <li>Go to top menu: <strong>Import / Export</strong>.</li>
-                                    <li>Select <strong>Export XML</strong> (or RDF/XML).</li>
-                                    <li>Upload the <code>.xml</code> file here.</li>
+                                    <li>Open the folder containing the UML Class diagram.</li>
+                                    <li>Click on the desired diagram (multiple selection is not supported).</li>
+                                    <li>Click on <strong>Import/Export</strong> button on top.</li>
+                                    <li>Select <strong> Export XML </strong> option.</li>
                                 </ol>
 
                                 <h6 class="fw-bold mb-2 text-primary">How to Export from BOUML:</h6>
                                 <ol class="mb-4 ps-3">
                                     <li>Open your project in BOUML.</li>
                                     <li>Go to top menu: <strong>Tools</strong>.</li>
-                                    <li>Select <strong>Generate XMI 2.1</strong>.</li>
+                                    <li>Select <strong>Generate XMI 2.x </strong>.</li>
+                                    <li>Make sure to select <strong>UML 2.1</strong> on the new window.</li>
                                     <li>Upload the <code>.xmi</code> file here.</li>
                                 </ol>
 
@@ -175,7 +174,7 @@
 
     <footer class="bg-dark text-white text-center py-3 mt-auto">
         <div class="container" style="font-size: 0.85rem;">
-            <p class="mb-1">&copy; 2026 U2S Ambral. All rights reserved.</p>
+            <p class="mb-1">&copy; 2026 MoldaSQL. All rights reserved.</p>
             <p class="mb-0 text-muted">
                 Developed by: <strong>[Your Name/Team]</strong> | Engine Architecture: <strong>Universal UML to SQL Factory</strong>
             </p>

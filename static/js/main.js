@@ -210,7 +210,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const url = URL.createObjectURL(content);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `U2S_Ambral_${engine}_${fileBaseName}_${fileDate}.zip`;
+            a.download = `MoldaSQL_${engine}_${fileBaseName}_${fileDate}.zip`;
             a.click();
             URL.revokeObjectURL(url);
         });
