@@ -13,6 +13,10 @@ class Msg:
     ERR_RESERVED_CLASS = "Modeling Error: '{name}' is a reserved SQL keyword. Please rename this class."
     ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
+    ERR_MISSING_CARD = (
+        "Modeling Error: The relationship between '{src}' and '{tgt}' has no multiplicity defined.\n"
+        "-> Solution: Please specify the cardinalities (e.g., '1', '*', '0..1') at both ends of the relationship in your modeling tool."
+    )
     
     # Updated with Edge ID for better traceability
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
@@ -50,7 +54,7 @@ class Msg:
     # Advanced structural interventions
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
-    WARN_MISSING_CARD = "[1:N Assumed] The relationship between '{src}' and '{tgt}' had missing cardinalities. The engine assumed '1 to N' by default."
+    
 
 
 def validate_model(classes_dict, relationships_list):
@@ -60,23 +64,33 @@ def validate_model(classes_dict, relationships_list):
     if not classes_dict: raise ValueError(Msg.ERR_EMPTY_MODEL)
 
     seen_classes = set()
+    
+    # --------------------------------------------------------------------------
+    # 1. CLASS & ATTRIBUTE VALIDATION
+    # --------------------------------------------------------------------------
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()
+        
+        # Check for unnamed classes
         if not name or name.upper().startswith('UNNAMED'):
             raise ValueError(Msg.ERR_UNNAMED_CLASS.format(id=node_id))
 
+        # Check for duplicate class names
         if name.upper() in seen_classes:
             raise ValueError(Msg.ERR_DUPLICATE_CLASS.format(name=name))
         seen_classes.add(name.upper())
 
+        # Check for reserved SQL keywords in class names
         reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
         if name.upper() in reserved:
             raise ValueError(Msg.ERR_RESERVED_CLASS.format(name=name))
 
+        # Detect silent renames (Normalization)
         raw_name = data.get('raw_name', '')
         if raw_name and raw_name.upper() != name:
             warnings_list.append(Msg.WARN_NORMALIZATION.format(raw=raw_name, clean=name))
 
+    # Supported SQL data types
     valid_types = [
         'string', 'varchar', 'nvarchar', 'char', 'text', 'clob', 
         'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint', 
@@ -98,19 +112,25 @@ def validate_model(classes_dict, relationships_list):
             attr_name = col.get('name', '').strip().upper()
             if not attr_name: continue
             
+            # Check for duplicate attributes within the same class
             if attr_name in seen_attrs:
                 raise ValueError(Msg.ERR_DUPLICATE_ATTR.format(name=c_name, attr=attr_name))
             seen_attrs.add(attr_name)
 
+            # Check for reserved SQL keywords in attribute names
             if attr_name in reserved:
                 raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
 
+            # Validate data types and fallback to varchar if unknown
             raw_type = str(col.get('type', '')).lower()
             if not any(v in raw_type for v in valid_types):
                 original = col.get('type', 'None')
                 col['type'] = 'varchar(255)'
                 warnings_list.append(Msg.WARN_TYPE_FALLBACK.format(attr=attr_name, name=c_name, orig=original))
 
+    # --------------------------------------------------------------------------
+    # 2. RELATIONSHIP VALIDATION
+    # --------------------------------------------------------------------------
     sql_supported = ['UndirectedAssociation', 'Aggregation', 'Composition', 'Generalization', 'Annotation Edge']
     connected_nodes = set()
     
@@ -121,6 +141,7 @@ def validate_model(classes_dict, relationships_list):
         src_name = classes_dict.get(src_id, {}).get('table_name', 'Unknown')
         tgt_name = classes_dict.get(tgt_id, {}).get('table_name', 'Unknown')
 
+        # Prevent dangling relationships (not connected at both ends)
         if not src_id or not tgt_id:
             raise ValueError(Msg.ERR_DANGLING_REL.format(
                 rel_type=rel_type, 
@@ -130,6 +151,7 @@ def validate_model(classes_dict, relationships_list):
         connected_nodes.add(src_id)
         connected_nodes.add(tgt_id)
 
+        # Block unsupported relationships (like Dependencies or Realizations)
         if rel_type not in sql_supported:
             raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(
                 rel_type=rel_type, 
@@ -137,17 +159,37 @@ def validate_model(classes_dict, relationships_list):
                 tgt=tgt_name
             ))
 
+        # ----------------------------------------------------------------------
+        # STRICT MULTIPLICITY CHECK: Block execution if cardinalities are missing
+        # ----------------------------------------------------------------------
+        if rel_type in ['UndirectedAssociation', 'Aggregation', 'Composition']:
+            c_start = str(rel.get('cardinality_start', '')).strip()
+            c_end = str(rel.get('cardinality_end', '')).strip()
+            
+            # If both ends are completely empty, halt execution!
+            if not c_start and not c_end:
+                raise ValueError(Msg.ERR_MISSING_CARD.format(src=src_name, tgt=tgt_name))
+        # ----------------------------------------------------------------------
+
+        # Prevent Generalizations from having numerical cardinalities
         if rel_type == 'Generalization' and (rel.get('cardinality_start') or rel.get('cardinality_end')):
             raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))
 
+        # Validate cardinality syntax (e.g., '1', '*', '0..1')
         for m in [rel.get('cardinality_start', ''), rel.get('cardinality_end', '')]:
             if m and not re.match(r'^(\d+|\*|[NM]|(\d+\.\.(\d+|\*|[NM])))$', m.replace('[','').replace(']','').strip()):
                 raise ValueError(Msg.ERR_CARD_SYNTAX.format(card=m, src=src_name, tgt=tgt_name))
 
+    # --------------------------------------------------------------------------
+    # 3. STRUCTURAL INTEGRITY VALIDATION
+    # --------------------------------------------------------------------------
+    
+    # Check for isolated classes (not connected to anything)
     for node_id, data in classes_dict.items():
         if node_id not in connected_nodes:
             raise ValueError(Msg.ERR_ISOLATED_CLASS.format(name=data['table_name']))
 
+    # Detect circular inheritance (A -> B -> A)
     inheritance_map = {rel['source_id']: rel['target_id'] for rel in relationships_list if rel['type'] == 'Generalization'}
     for start_node in inheritance_map:
         visited = set()
@@ -159,6 +201,7 @@ def validate_model(classes_dict, relationships_list):
             visited.add(curr)
             curr = inheritance_map[curr]
 
+    # Detect ambiguous parallel relationships (Multiple lines between same classes without roles)
     pair_counts = {}
     for rel in relationships_list:
         if rel['type'] in ['UndirectedAssociation', 'Aggregation', 'Composition']:
