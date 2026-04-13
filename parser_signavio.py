@@ -73,6 +73,18 @@ def parse_simple(file_path):
             # DO NOT clear it here; let the parent read it first!
             if not node_id:
                 continue
+
+            # ------------------------------------------------------------------
+            # FIX: Detect Native Signavio Interfaces
+            # ------------------------------------------------------------------
+            if _has_type(elem, 'Interface'):
+                # Signavio stores the name of native interfaces in the <title> tag
+                raw_name = _get_child_text(elem, 'title') or "Unnamed Interface"
+                clean_name = raw_name.replace('<', '').replace('>', '') # Remove << >>
+                warnings_list.append(Msg.WARN_INTERFACE.format(name=clean_name))
+                elem.clear()
+                root.clear()
+                continue
             
             # Check if this node is a ComplexClass
             if _has_type(elem, 'ComplexClass'):
@@ -80,8 +92,9 @@ def parse_simple(file_path):
                 raw_name = _get_child_text(elem, 'classname')
                 table_name = slugify_name(raw_name)
                 
-                # Interface Kill Switch (If any <type> contains "Interface" or name has "INTERFACE")
-                if _has_type(elem, 'Interface') or "INTERFACE" in table_name:
+                # Fallback Interface Kill Switch 
+                # (Catches normal classes erroneously named "Interface" by the user)
+                if "INTERFACE" in table_name:
                     warnings_list.append(Msg.WARN_INTERFACE.format(name=raw_name or table_name))
                     elem.clear()
                     root.clear()
@@ -211,6 +224,20 @@ def parse_relationships(file_path):
         role_start = edge["role_start"]
         role_end = edge["role_end"]
 
+        # Captura os IDs originais que vêm do XML
+        actual_source_id = line_sources.get(edge_id)
+        actual_target_id = edge["target_id"]
+
+        # ------------------------------------------------------------------
+        # FIX: Signavio Generalization Inversion
+        # O Signavio exporta as setas de herança com Target e Source trocados.
+        # Precisamos de os inverter para que o Source seja sempre a classe Filha,
+        # respeitando a norma universal UML.
+        # ------------------------------------------------------------------
+        if edge["type"] == 'Generalization':
+            actual_source_id, actual_target_id = actual_target_id, actual_source_id
+
+
         # Signavio "De-twister" (Correction for swapped fields)
         valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
         swapped = False
@@ -229,8 +256,8 @@ def parse_relationships(file_path):
         relationships.append({
             "edge_id": edge_id,
             "type": edge["type"],
-            "source_id": line_sources.get(edge_id), # Bind source captured in stream
-            "target_id": edge["target_id"],
+            "source_id": actual_source_id,
+            "target_id": actual_target_id,  
             "cardinality_start": card_start,
             "cardinality_end": card_end,
             "role_start": role_start,

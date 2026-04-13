@@ -195,8 +195,8 @@ def apply_relational_rules(classes_dict, relationships_list):
     # Step 1: Map the inheritance chains
     for rel in relationships_list:
         if rel['type'] == 'Generalization':
-            subclasses_ids.add(rel['target_id'])
-            parent_map[rel['target_id']] = rel['source_id']
+            subclasses_ids.add(rel['source_id']) 
+            parent_map[rel['source_id']] = rel['target_id']
 
     used_table_names = set()
     
