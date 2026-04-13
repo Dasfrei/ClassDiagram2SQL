@@ -118,15 +118,8 @@ def parse_simple(file_path):
                             if not col_clean:
                                 continue 
                                 
-                            # Handle duplicate attributes in the same class
-                            original_col_name = col_clean
-                            counter = 2
-                            while col_clean in seen_cols:
-                                col_clean = f"{original_col_name}_{counter}"
-                                counter += 1
-                                
-                            seen_cols.add(col_clean)
-                            
+                            # The parser now only extracts the raw data.
+                            # The validator.py file takes care of blocking duplicates!
                             columns.append({
                                 "name": col_clean,
                                 "type": item.get("type")
