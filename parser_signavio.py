@@ -219,50 +219,25 @@ def parse_relationships(file_path):
     for edge in raw_edges:
         edge_id = edge["edge_id"]
         
-        card_start = edge["cardinality_start"]
-        card_end = edge["cardinality_end"]
-        role_start = edge["role_start"]
-        role_end = edge["role_end"]
-
-        # Captura os IDs originais que vêm do XML
         actual_source_id = line_sources.get(edge_id)
         actual_target_id = edge["target_id"]
 
         # ------------------------------------------------------------------
         # FIX: Signavio Generalization Inversion
-        # O Signavio exporta as setas de herança com Target e Source trocados.
-        # Precisamos de os inverter para que o Source seja sempre a classe Filha,
-        # respeitando a norma universal UML.
         # ------------------------------------------------------------------
         if edge["type"] == 'Generalization':
             actual_source_id, actual_target_id = actual_target_id, actual_source_id
 
-
-        # Signavio "De-twister" (Correction for swapped fields)
-        valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
-        swapped = False
-        
-        if role_start in valid_cards and card_start not in valid_cards:
-            card_start, role_start = role_start, card_start
-            swapped = True
-        if role_end in valid_cards and card_end not in valid_cards:
-            card_end, role_end = role_end, card_end
-            swapped = True
-            
-        if swapped:
-            rel_name_display = edge["name"] or "Unnamed Edge"
-            warnings_list.append(Msg.WARN_DE_TWISTER.format(name=rel_name_display))
-
+        # We pass the raw data directly. The validator.py file handles the error analysis!
         relationships.append({
             "edge_id": edge_id,
             "type": edge["type"],
             "source_id": actual_source_id,
             "target_id": actual_target_id,  
-            "cardinality_start": card_start,
-            "cardinality_end": card_end,
-            "role_start": role_start,
-            "role_end": role_end,
+            "cardinality_start": edge["cardinality_start"],
+            "cardinality_end": edge["cardinality_end"],
+            "role_start": edge["role_start"],
+            "role_end": edge["role_end"],
             "name": edge["name"]
         })
-
     return relationships, warnings_list

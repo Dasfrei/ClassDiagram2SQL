@@ -16,8 +16,12 @@ class Msg:
     ERR_MISSING_CARD = (
         "Modeling Error: The relationship between '{src}' and '{tgt}' has no multiplicity defined.\n"
         "-> Solution: Please specify the cardinalities (e.g., '1', '*', '0..1') at both ends of the relationship in your modeling tool."
-    )
     
+    )
+    ERR_SWAPPED_FIELDS = (
+        "Modeling Error: Swapped Role and Cardinality fields detected between '{src}' and '{tgt}'.\n"
+        "-> Solution: Please ensure cardinalities (e.g., '1', '*') are placed in the Cardinality fields and role names are in the Role fields in your modeling tool."
+    )
     # Updated with Edge ID for better traceability
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
     
@@ -45,7 +49,6 @@ class Msg:
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     
     # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
-    WARN_DE_TWISTER = "[Fields Swapped] Swapped Role and Cardinality fields detected and fixed on relationship '{name}'."
     WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
     WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
     WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
@@ -162,14 +165,28 @@ def validate_model(classes_dict, relationships_list):
         # ----------------------------------------------------------------------
         # STRICT MULTIPLICITY CHECK: Block execution if cardinalities are missing
         # ----------------------------------------------------------------------
+        # ----------------------------------------------------------------------
+        # STRICT MULTIPLICITY CHECK: Block execution if cardinalities are missing
+        # ----------------------------------------------------------------------
         if rel_type in ['UndirectedAssociation', 'Aggregation', 'Composition']:
             c_start = str(rel.get('cardinality_start', '')).strip()
             c_end = str(rel.get('cardinality_end', '')).strip()
+            r_start = str(rel.get('role_start', '')).strip() # <--- Extrai os roles
+            r_end = str(rel.get('role_end', '')).strip()     # <--- Extrai os roles
             
             # If both ends are completely empty, halt execution!
             if not c_start and not c_end:
                 raise ValueError(Msg.ERR_MISSING_CARD.format(src=src_name, tgt=tgt_name))
-        # ----------------------------------------------------------------------
+                
+            # ------------------------------------------------------------------
+            # Swapped Fields Detection with Class Names for Better Error Messages
+            # ------------------------------------------------------------------
+            valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
+            
+            # If the Role has a cardinality symbol and the Cardinality doesn't, they're swapped!
+            if (r_start.lower() in valid_cards and c_start.lower() not in valid_cards) or \
+               (r_end.lower() in valid_cards and c_end.lower() not in valid_cards):
+                raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
 
         # Prevent Generalizations from having numerical cardinalities
         if rel_type == 'Generalization' and (rel.get('cardinality_start') or rel.get('cardinality_end')):
