@@ -56,7 +56,6 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         raw_fk_name = f"FK_{ref_name}_ID"
     
     # --- Universal Anti-Collision Logic ---
-    # We now pass the warnings_list down to the helper
     fk_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
     # --------------------------------------------------------------------------
     
@@ -155,7 +154,6 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
     
-    # We now pass the warnings_list down to the helper
     fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID", warnings_list)
     fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID", warnings_list)
     
@@ -177,10 +175,12 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "is_pk": True
     })
     
-    # Remove the generic ID since the Associative Table now uses a Composite PK
-    for col in assoc_class['columns']:
-        if col['name'] == f"{assoc_class['table_name'].upper()}_ID":
-            col['is_pk'] = False
+    # STRICT ASSOCIATION CLASS: Completely delete the generated surrogate ID 
+    # since this table must exist purely as an N:M junction with attributes.
+    assoc_class['columns'] = [
+        col for col in assoc_class['columns'] 
+        if col['name'] != f"{assoc_class['table_name'].upper()}_ID"
+    ]
 
 def apply_relational_rules(classes_dict, relationships_list):
     """
@@ -218,7 +218,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         for col in data['columns']:
             if col['name'].lower().startswith('id') or col['name'].lower() == 'id':
                 if is_subclass:
-                    col['is_pk'] = False
+                    col['is_pk'] = False # Strip default ID, it will inherit from Parent
                 else:
                     col['name'] = f"{t_name}_ID"
                     col['is_pk'] = True
@@ -257,7 +257,8 @@ def apply_relational_rules(classes_dict, relationships_list):
     associative_map = {}
     for rel in relationships_list:
         if rel['type'] == 'Annotation Edge':
-            associative_map[rel['source_id']] = rel['target_id']
+            # Map Edge ID -> Association Class ID
+            associative_map[rel['target_id']] = rel['source_id']
 
     # Step 5: Detect conflicting parallel relationships (Multiple edges between same tables)
     pair_counts = {}
@@ -284,25 +285,51 @@ def apply_relational_rules(classes_dict, relationships_list):
             if rel['source_id'] == rel['target_id']:
                 warnings_list.append(Msg.WARN_SELF_REF.format(table=src_name))
         
-        # Generalization translates to an identifying 1:1 relationship
+        # --------------------------------------------------------------------------
+        # FIX 1: INHERITANCE (TABLE-PER-TYPE STRATEGY)
+        # --------------------------------------------------------------------------
         if rel_type == 'Generalization':
-            # FIX: The Child class (source_id) receives the Foreign Key from the Parent class (target_id)
-            inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, is_pk=True)
+            parent_class = classes_dict.get(rel['target_id'])
+            child_class = classes_dict.get(rel['source_id'])
+            
+            if parent_class and child_class:
+                parent_name = parent_class['table_name'].upper()
+                parent_pk_name = f"{parent_name}_ID"
+                parent_pk_type = _get_pk_type(parent_class)
+                
+                # Check to prevent duplicate injection
+                existing_cols = [c['name'] for c in child_class['columns']]
+                if parent_pk_name not in existing_cols:
+                    # Inject Parent's PK as the Child's PK/FK combination
+                    child_class['columns'].insert(0, {
+                        "name": parent_pk_name,
+                        "type": f"{parent_pk_type} not null",
+                        "is_pk": True,
+                        "is_fk": True,
+                        "references_table": parent_class['table_name'],
+                        "references_pk": parent_pk_name
+                    })
             
         elif rel_type in valid_rel_types:
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
             is_conflict = pair_counts.get(pair, 0) > 1
             rel_name = rel.get('name', '').strip().replace(" ", "_")
             
-            # Many-to-Many (N:M)
-            if c_start == '*' and c_end == '*':
-                assoc_class_id = associative_map.get(rel.get('edge_id'))
-                if assoc_class_id:
-                    transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
-                else:
-                    r_start = rel.get('role_start', '')
-                    r_end = rel.get('role_end', '')
-                    create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
+            # --------------------------------------------------------------------------
+            # FIX 2: STRICT ASSOCIATION CLASS SEPARATION
+            # --------------------------------------------------------------------------
+            assoc_class_id = associative_map.get(rel.get('edge_id'))
+            
+            if assoc_class_id:
+                # Association Classes always resolve as an intermediate table, 
+                # bypassing standard cardinality logic.
+                transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
+                
+            # Standard Many-to-Many (N:M)
+            elif c_start == '*' and c_end == '*':
+                r_start = rel.get('role_start', '')
+                r_end = rel.get('role_end', '')
+                create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
             
             # One-to-One (1:1)
             elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
