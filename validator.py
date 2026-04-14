@@ -58,6 +58,9 @@ class Msg:
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
     
+    # ------------------ INFO MESSAGES -----------------------
+    # Inform the user how many distinct models or packages were merged and list the classes
+    INFO_MODEL_MERGE = "[Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
 
 
 def validate_model(classes_dict, relationships_list):

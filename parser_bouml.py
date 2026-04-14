@@ -41,6 +41,9 @@ def parse_simple(file_path):
     warnings_list = []
     datatypes = {}
     
+    # Initialize an empty list to keep track of discovered model or package names
+    model_names = []
+    
     context = ET.iterparse(file_path, events=('start', 'end'))
     context = iter(context)
     try:
@@ -52,8 +55,16 @@ def parse_simple(file_path):
         if event == 'end':
             xmi_type = _get_xmi_attr(elem, 'type')
             
+            # Catch names of Models or Packages as the parser streams through the file
+            if xmi_type in ['uml:Model', 'uml:Package']:
+                m_name = elem.attrib.get('name', '')
+                
+                # If a name exists and hasn't been added yet, append it to our tracking list
+                if m_name and m_name not in model_names:
+                    model_names.append(m_name)
+            
             # 1. Extract Data Types globally
-            if xmi_type == 'uml:DataType':
+            elif xmi_type == 'uml:DataType':
                 dt_id = _get_xmi_attr(elem, 'id')
                 dt_name = elem.attrib.get('name', 'varchar(255)')
                 if dt_id: datatypes[dt_id] = dt_name
@@ -127,6 +138,30 @@ def parse_simple(file_path):
                 col['type'] = datatypes[t_ref]
             else:
                 col['type'] = t_ref if t_ref else 'varchar(255)'
+
+    # --------------------------------------------------------------------------
+    # Generate the Explicit Merge Warning (With Truncation for UX)
+    # --------------------------------------------------------------------------
+    if model_names:
+        # Extract all the original class names from the tables dictionary
+        class_names = [data['raw_name'] for data in tables.values() if data.get('raw_name')]
+        total_classes = len(class_names)
+        
+        # UX Rule: Show only the first 3 classes to avoid UI clutter
+        display_limit = 3
+        if total_classes > display_limit:
+            visible_names = class_names[:display_limit]
+            hidden_count = total_classes - display_limit
+            cls_names_str = f"{', '.join(visible_names)}, and {hidden_count} more"
+        else:
+            cls_names_str = ", ".join(class_names)
+            
+        warnings_list.append(Msg.INFO_MODEL_MERGE.format(
+            pkg_count=len(model_names),
+            pkg_names=", ".join(model_names),
+            cls_count=total_classes,
+            cls_names=cls_names_str
+        ))
 
     return tables, warnings_list
 
