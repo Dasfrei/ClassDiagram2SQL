@@ -268,27 +268,18 @@ def apply_relational_rules(classes_dict, relationships_list):
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
             pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
+   # ==============================================================================
     # Step 6: Process Cardinalities and Generate Foreign Keys
+    # FIX: TWO-PASS RELATIONSHIP PROCESSING (Prevents Race Conditions)
+    # ==============================================================================
+    
+    # --------------------------------------------------------------------------
+    # PASS 1: Resolve Inheritance (Generalization) First!
+    # This guarantees every subclass has its final inherited PK and data type 
+    # BEFORE any other tables try to create Foreign Keys pointing to them.
+    # --------------------------------------------------------------------------
     for rel in relationships_list:
-        rel_type = rel['type']
-        if rel_type not in valid_rel_types and rel_type != 'Generalization':
-            continue 
-
-        c_start = rel.get('cardinality_start', '')
-        c_end = rel.get('cardinality_end', '')
-
-        if rel_type in valid_rel_types:
-            src_name = classes_dict.get(rel['source_id'], {}).get('table_name', 'Unknown')
-            tgt_name = classes_dict.get(rel['target_id'], {}).get('table_name', 'Unknown')
-                
-            # Self-Referencing Check
-            if rel['source_id'] == rel['target_id']:
-                warnings_list.append(Msg.WARN_SELF_REF.format(table=src_name))
-        
-        # --------------------------------------------------------------------------
-        # FIX 1: INHERITANCE (TABLE-PER-TYPE STRATEGY)
-        # --------------------------------------------------------------------------
-        if rel_type == 'Generalization':
+        if rel['type'] == 'Generalization':
             parent_class = classes_dict.get(rel['target_id'])
             child_class = classes_dict.get(rel['source_id'])
             
@@ -309,45 +300,62 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
+
+    # --------------------------------------------------------------------------
+    # PASS 2: Resolve Standard Relationships (1:N, N:M, Associations)
+    # --------------------------------------------------------------------------
+    for rel in relationships_list:
+        rel_type = rel['type']
+        
+        # Skip Generalizations (already processed) and unsupported types
+        if rel_type not in valid_rel_types:
+            continue 
+
+        c_start = rel.get('cardinality_start', '')
+        c_end = rel.get('cardinality_end', '')
+
+        src_name = classes_dict.get(rel['source_id'], {}).get('table_name', 'Unknown')
+        tgt_name = classes_dict.get(rel['target_id'], {}).get('table_name', 'Unknown')
             
-        elif rel_type in valid_rel_types:
-            pair = tuple(sorted([rel['source_id'], rel['target_id']]))
-            is_conflict = pair_counts.get(pair, 0) > 1
-            rel_name = rel.get('name', '').strip().replace(" ", "_")
+        # Self-Referencing Check
+        if rel['source_id'] == rel['target_id']:
+            warnings_list.append(Msg.WARN_SELF_REF.format(table=src_name))
+        
+        pair = tuple(sorted([rel['source_id'], rel['target_id']]))
+        is_conflict = pair_counts.get(pair, 0) > 1
+        rel_name = rel.get('name', '').strip().replace(" ", "_")
+        
+        # STRICT ASSOCIATION CLASS SEPARATION
+        assoc_class_id = associative_map.get(rel.get('edge_id'))
+        
+        if assoc_class_id:
+            # Association Classes always resolve as an intermediate table, 
+            # bypassing standard cardinality logic.
+            transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
             
-            # --------------------------------------------------------------------------
-            # FIX 2: STRICT ASSOCIATION CLASS SEPARATION
-            # --------------------------------------------------------------------------
-            assoc_class_id = associative_map.get(rel.get('edge_id'))
+        # Standard Many-to-Many (N:M)
+        elif c_start == '*' and c_end == '*':
+            r_start = rel.get('role_start', '')
+            r_end = rel.get('role_end', '')
+            create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
+        
+        # One-to-One (1:1)
+        elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
+            is_nullable = c_start.startswith('0')
+            role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
+            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable)
+        
+        # One-to-Many (1:N)
+        elif c_start in ['1', '0..1', ''] and c_end == '*':
+            is_nullable = c_start.startswith('0')
+            role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
+            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable)
+        
+        # Many-to-One (N:1)
+        elif c_start == '*' and c_end in ['1', '0..1', '']:
+            is_nullable = c_end.startswith('0')
+            role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')
+            inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable)
             
-            if assoc_class_id:
-                # Association Classes always resolve as an intermediate table, 
-                # bypassing standard cardinality logic.
-                transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
-                
-            # Standard Many-to-Many (N:M)
-            elif c_start == '*' and c_end == '*':
-                r_start = rel.get('role_start', '')
-                r_end = rel.get('role_end', '')
-                create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
-            
-            # One-to-One (1:1)
-            elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
-                is_nullable = c_start.startswith('0')
-                role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable)
-            
-            # One-to-Many (1:N)
-            elif c_start in ['1', '0..1', ''] and c_end == '*':
-                is_nullable = c_start.startswith('0')
-                role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-                inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable)
-            
-            # Many-to-One (N:1)
-            elif c_start == '*' and c_end in ['1', '0..1', '']:
-                is_nullable = c_end.startswith('0')
-                role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')
-                inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable)
-                
     # Return BOTH the dictionary and the warnings
     return classes_dict, warnings_list

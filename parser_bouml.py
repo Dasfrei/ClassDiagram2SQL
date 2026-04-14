@@ -58,8 +58,6 @@ def parse_simple(file_path):
             # Catch names of Models or Packages as the parser streams through the file
             if xmi_type in ['uml:Model', 'uml:Package']:
                 m_name = elem.attrib.get('name', '')
-                
-                # If a name exists and hasn't been added yet, append it to our tracking list
                 if m_name and m_name not in model_names:
                     model_names.append(m_name)
             
@@ -143,11 +141,9 @@ def parse_simple(file_path):
     # Generate the Explicit Merge Warning (With Truncation for UX)
     # --------------------------------------------------------------------------
     if model_names:
-        # Extract all the original class names from the tables dictionary
         class_names = [data['raw_name'] for data in tables.values() if data.get('raw_name')]
         total_classes = len(class_names)
         
-        # UX Rule: Show only the first 3 classes to avoid UI clutter
         display_limit = 3
         if total_classes > display_limit:
             visible_names = class_names[:display_limit]
@@ -174,7 +170,7 @@ def parse_relationships(file_path):
     relationships = []
     warnings_list = []
     
-    association_ends = {} # Groups association ends by their ID
+    association_ends = {} 
     generalizations = []
     assoc_classes = []
     current_class_id = None
@@ -191,7 +187,13 @@ def parse_relationships(file_path):
         if event == 'start':
             xmi_type = _get_xmi_attr(elem, 'type')
             if xmi_type in ['uml:Class', 'uml:AssociationClass']:
-                current_class_id = _get_xmi_attr(elem, 'id')
+                # ==============================================================================
+                # FIX 1: Prevent nested <type> elements from wiping the memory of the parser
+                # We only update current_class_id if the element ACTUALLY has an ID.
+                # ==============================================================================
+                node_id = _get_xmi_attr(elem, 'id')
+                if node_id:
+                    current_class_id = node_id
 
         if event == 'end':
             xmi_type = _get_xmi_attr(elem, 'type')
@@ -273,14 +275,12 @@ def parse_relationships(file_path):
                 if assoc_id: assoc_classes.append(assoc_id)
                 elem.clear()
 
-            # E. Extract Unsupported Relationships (Dependencies, Realizations)
-            # This ensures they are passed to the Validator, which will throw the correct educational error!
+            # E. Extract Unsupported Relationships
             elif xmi_type in ['uml:Dependency', 'uml:Realization', 'uml:Usage']:
                 rel_id = _get_xmi_attr(elem, 'id')
                 source_id = elem.attrib.get('client')
                 target_id = elem.attrib.get('supplier')
                 
-                # Standardize name for the validator (e.g., "uml:Dependency" -> "Dependency")
                 rel_mapped_type = xmi_type.split(':')[-1]
                 
                 if source_id and target_id:
@@ -302,11 +302,9 @@ def parse_relationships(file_path):
         if len(real_ends) >= 2:
             end1, end2 = real_ends[0], real_ends[1]
             
-            # XMI links are cross-referenced: end1 connects to target_class
             source_id = end2.get('target_class') or end1.get('source_class')
             target_id = end1.get('target_class') or end2.get('source_class')
 
-            # Defensive Check
             if not source_id or not target_id:
                 continue
 
@@ -329,7 +327,9 @@ def parse_relationships(file_path):
 
     relationships.extend(generalizations)
 
-    # 6. Emulate Annotation Edges for Association Classes
+    # ==============================================================================
+    # FIX 2: Emulate Annotation Edges for Association Classes correctly mapped
+    # ==============================================================================
     for ac_id in assoc_classes:
         rel = next((r for r in relationships if r['edge_id'] == ac_id), None)
         if rel:
@@ -337,7 +337,7 @@ def parse_relationships(file_path):
                 "edge_id": f"anno_{ac_id}",
                 "type": "Annotation Edge",
                 "source_id": ac_id,
-                "target_id": rel['source_id'], 
+                "target_id": ac_id, # FIX: Maps directly back to the Association Edge ID!
                 "cardinality_start": "", "cardinality_end": "",
                 "role_start": "", "role_end": "", "name": ""
             })
