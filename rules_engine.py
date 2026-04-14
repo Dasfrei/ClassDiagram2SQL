@@ -35,7 +35,7 @@ def _get_safe_column_name(target_class, base_name, warnings_list):
         
     return safe_name
 
-def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, role_name="", is_unique=False, is_pk=False, is_nullable=False):
+def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, role_name="", is_unique=False, is_pk=False, is_nullable=False, on_delete="restrict"):
     """
     Injects a cleanly named Foreign Key column into the target table.
     Uses the universal anti-collision mechanism to prevent duplicate column names.
@@ -69,7 +69,8 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         "references_table": referenced_class['table_name'],
         "references_pk": f"{ref_name}_ID",
         "is_unique": is_unique,
-        "is_pk": is_pk 
+        "is_pk": is_pk,
+        "on_delete": on_delete
     }
     
     target_class['columns'].append(new_fk_column)
@@ -264,7 +265,13 @@ def apply_relational_rules(classes_dict, relationships_list):
     pair_counts = {}
     valid_rel_types = ['UndirectedAssociation', 'Aggregation', 'Composition']
     for rel in relationships_list:
-        if rel['type'] in valid_rel_types:
+        # Classify before counting so conflict detection is consistent with Pass 2
+        raw_type = rel['type']
+        if raw_type == 'UndirectedAssociation':
+            agg = rel.get('aggregation', 'none')
+            if agg == 'composite': raw_type = 'Composition'
+            elif agg == 'shared': raw_type = 'Aggregation'
+        if raw_type in valid_rel_types:
             pair = tuple(sorted([rel['source_id'], rel['target_id']]))
             pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
@@ -306,7 +313,20 @@ def apply_relational_rules(classes_dict, relationships_list):
     # --------------------------------------------------------------------------
     for rel in relationships_list:
         rel_type = rel['type']
-        
+
+        # ----------------------------------------------------------------------
+        # SEMANTIC CLASSIFICATION: Resolve raw aggregation flag into rel_type.
+        # Parsers report the literal aggregation value from the source file.
+        # The rules engine is the single place that interprets its meaning,
+        # regardless of which parser or tool format produced the relationship.
+        # ----------------------------------------------------------------------
+        if rel_type == 'UndirectedAssociation':
+            aggregation = rel.get('aggregation', 'none')
+            if aggregation == 'composite':
+                rel_type = 'Composition'
+            elif aggregation == 'shared':
+                rel_type = 'Aggregation'
+
         # Skip Generalizations (already processed) and unsupported types
         if rel_type not in valid_rel_types:
             continue 
@@ -324,6 +344,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         pair = tuple(sorted([rel['source_id'], rel['target_id']]))
         is_conflict = pair_counts.get(pair, 0) > 1
         rel_name = rel.get('name', '').strip().replace(" ", "_")
+        on_delete = "cascade" if rel_type == "Composition" else "restrict"
         
         # STRICT ASSOCIATION CLASS SEPARATION
         assoc_class_id = associative_map.get(rel.get('edge_id'))
@@ -343,19 +364,19 @@ def apply_relational_rules(classes_dict, relationships_list):
         elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
             is_nullable = c_start.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable)
+            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable, on_delete=on_delete)
         
-        # One-to-Many (1:N)
-        elif c_start in ['1', '0..1', ''] and c_end == '*':
+       # One-to-Many (1:N)
+        elif c_start in ['1', '0..1', ''] and any(x in c_end.lower() for x in ['*', 'n', 'm']):
             is_nullable = c_start.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
-            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable)
+            inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
         
         # Many-to-One (N:1)
-        elif c_start == '*' and c_end in ['1', '0..1', '']:
+        elif any(x in c_start.lower() for x in ['*', 'n', 'm']) and c_end in ['1', '0..1', '']:
             is_nullable = c_end.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')
-            inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable)
+            inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
             
     # Return BOTH the dictionary and the warnings
     return classes_dict, warnings_list

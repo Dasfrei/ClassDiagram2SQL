@@ -44,26 +44,27 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
         col_defs = []
         pk_cols = []
 
+        # Work on a local copy so repeated calls (e.g. dialect switches) never
+        # mutate the shared classes_dict and double-inject the surrogate PK.
+        columns = list(data['columns'])
+
         # Check if a primary key was defined in the diagram
-        pk_found = any(col.get('is_pk') for col in data['columns'])
-        
+        pk_found = any(col.get('is_pk') for col in columns)
+
         # Injects a default Primary Key if none was found (Safety fallback)
         if not pk_found:
             standard_pk = f"{table_name}_ID"
-            
+
             # Record the intervention in the global warnings list
             warnings_list.append(Msg.WARN_INJECTED_PK.format(table=table_name, pk=standard_pk))
-            
-            # This ensures the Audit Report and any future logic naturally iterates
-            # over the newly created Primary Key without needing hacky workarounds.
-            # FIX: Removed the manual col_defs.append to prevent duplicating the column!
-            data['columns'].insert(0, {
+
+            columns.insert(0, {
                 "name": standard_pk,
                 "type": "integer not null",
                 "is_pk": True
             })
 
-        for col in data['columns']:
+        for col in columns:
             if not col['name'].strip():
                 continue
 
@@ -108,7 +109,7 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
                     warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_name, hashed=constraint_name))
                 
                 ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
-                delete_rule = "restrict" 
+                delete_rule = col.get('on_delete', 'restrict')
                 
                 alter_statements.append(
                     f"alter table {table_name}\n"

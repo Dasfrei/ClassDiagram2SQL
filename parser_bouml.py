@@ -235,7 +235,8 @@ def parse_relationships(file_path):
                         'target_class': target_id,
                         'lower': lower,
                         'upper': upper,
-                        'role': elem.attrib.get('name', '')
+                        'role': elem.attrib.get('name', ''),
+                        'aggregation': elem.attrib.get('aggregation', 'none')
                     })
                 elem.clear()
 
@@ -316,6 +317,7 @@ def parse_relationships(file_path):
             relationships.append({
                 "edge_id": assoc_id,
                 "type": "UndirectedAssociation",
+                "aggregation": end1.get('aggregation', 'none') if end1.get('aggregation', 'none') != 'none' else end2.get('aggregation', 'none'),
                 "source_id": source_id,
                 "target_id": target_id,
                 "cardinality_start": format_card(end2['lower'], end2['upper']),
