@@ -217,12 +217,23 @@ def apply_relational_rules(classes_dict, relationships_list):
         is_subclass = node_id in subclasses_ids
         
         for col in data['columns']:
+            # Layer 1: explicit 'pk' annotation already set is_pk=True in the validator.
+            # Respect that decision — do not interfere with explicitly marked PKs.
+            if col.get('is_pk'):
+                continue
+
             if col['name'].lower().startswith('id') or col['name'].lower() == 'id':
                 if is_subclass:
-                    col['is_pk'] = False # Strip default ID, it will inherit from Parent
+                    col['is_pk'] = False  # Strip default ID, it will inherit from Parent
                 else:
-                    col['name'] = f"{t_name}_ID"
+                    # Mark as PK but preserve the original column name.
+                    # Renaming (e.g. id_pessoa → PESSOARESPONSAVEL_ID) is avoided
+                    # because it discards the user's intent silently.
+                    # FK references in pk_map will use the original name correctly.
                     col['is_pk'] = True
+                    warnings_list.append(Msg.WARN_ID_HEURISTIC.format(
+                        table=t_name, col=col['name']
+                    ))
 
     # Step 3: Remove redundant columns from Subclasses (Inherited attributes)
     for child_id in subclasses_ids:
@@ -258,8 +269,12 @@ def apply_relational_rules(classes_dict, relationships_list):
     associative_map = {}
     for rel in relationships_list:
         if rel['type'] == 'Annotation Edge':
-            # Map Edge ID -> Association Class ID
-            associative_map[rel['target_id']] = rel['source_id']
+            # source_id = the N:M association edge ID (in Signavio) or the
+            # AssociationClass ID (in BOUML, where source == target == ac_id).
+            # target_id = the AssociationClass node ID in both tools.
+            # Pass 2 looks up by rel['edge_id'] of the N:M association, so
+            # we key on source_id to make that lookup work for both parsers.
+            associative_map[rel['source_id']] = rel['target_id']
 
     # Step 5: Detect conflicting parallel relationships (Multiple edges between same tables)
     pair_counts = {}

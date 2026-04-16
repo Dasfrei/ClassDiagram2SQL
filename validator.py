@@ -57,6 +57,7 @@ class Msg:
     # Advanced structural interventions
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
+    WARN_ID_HEURISTIC = "[PK Detected] Column '{col}' in '{table}' was marked as Primary Key by naming convention (id* prefix). To make this explicit and suppress this warning, set the attribute type to e.g. 'integer pk' in your modeling tool."
     
     # ------------------ INFO MESSAGES -----------------------
     # Inform the user how many distinct models or packages were merged and list the classes
@@ -105,13 +106,22 @@ def validate_model(classes_dict, relationships_list):
         'date', 'time', 'datetime', 'timestamp', 'year', 
         'blob', 'binary', 'varbinary', 'json', 'uuid', 'enum'
     ]
+
+    # Association class targets are empty by design — the rules engine injects
+    # their FK/PK columns later via transform_to_associative_table.
+    # Suppress WARN_EMPTY_TABLE for these to avoid a misleading false positive.
+    assoc_class_targets = {
+        rel['target_id']
+        for rel in relationships_list
+        if rel['type'] == 'Annotation Edge'
+    }
     
     for node_id, data in classes_dict.items():
         c_name = data['table_name'].upper()
         seen_attrs = set()
         
         user_attrs = data.get('columns', [])
-        if not user_attrs:
+        if not user_attrs and node_id not in assoc_class_targets:
             warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
 
         for col in data.get('columns', []):
@@ -126,6 +136,19 @@ def validate_model(classes_dict, relationships_list):
             # Check for reserved SQL keywords in attribute names
             if attr_name in reserved:
                 raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
+
+            # ------------------------------------------------------------------
+            # EXPLICIT PK ANNOTATION: detect 'pk' keyword in the type string.
+            # Runs before the type validation so 'integer pk' is not flagged.
+            # Accepts: 'integer pk', 'bigint pk', 'pk', '(pk)', 'INTEGER PK', etc.
+            # Strips the 'pk' marker and sets is_pk=True on the column dict.
+            # ------------------------------------------------------------------
+            raw_type_for_pk = str(col.get('type', ''))
+            if re.search(r'\bpk\b', raw_type_for_pk, re.IGNORECASE):
+                col['is_pk'] = True
+                cleaned = re.sub(r'\bpk\b', '', raw_type_for_pk, flags=re.IGNORECASE)
+                cleaned = cleaned.strip(' ()')
+                col['type'] = cleaned if cleaned.strip() else 'integer'
 
             # Validate data types and fallback to varchar if unknown
             raw_type = str(col.get('type', '')).lower()

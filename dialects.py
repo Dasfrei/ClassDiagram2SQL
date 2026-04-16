@@ -43,6 +43,7 @@ SQL_DIALECTS = {
             "enum": "VARCHAR(50)",
             "real": "REAL",
             "float": "FLOAT",
+            "interval": "VARCHAR(255)",  # Not an ANSI column type; 'int' substring would hijack it
             "int": "INTEGER"
         },
         "default": "VARCHAR(255)"
@@ -112,22 +113,31 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
     dialect_dict = SQL_DIALECTS[dialect_name]
     
     # ==============================================================================
-    # CORREÇÃO: Extração de Limites de Strings (VARCHAR/CHAR)
+    # Size-preserving extractors: handles typed lengths and precisions.
+    # Only runs when '(' is present, avoiding unnecessary regex work.
     # ==============================================================================
-    if "varchar" in raw_lower or "char" in raw_lower or "string" in raw_lower:
-        # Procura por padrões como varchar(100), char(50), string(10)
-        match = re.search(r'(?:varchar|char|string)\s*\((\d+)\)', raw_lower)
-        
-        if match:
-            length = match.group(1) # Extrai apenas o número (ex: 100)
-            
-            # Vai buscar a palavra correta para o dialecto (ex: VARCHAR, VARCHAR2, etc.)
-            base_sql_type = dialect_dict["types"].get("varchar", "VARCHAR") 
-            
-            # Remove qualquer default que venha do dicionário (ex: "VARCHAR(255)" torna-se "VARCHAR")
-            base_name = base_sql_type.split('(')[0] 
-            
+    if '(' in raw_lower:
+
+        # String types with explicit length: nvarchar(N), varchar(N), char(N), string(N)
+        # nvarchar must appear before varchar in the pattern to prevent partial match
+        # (because 'varchar' is a substring of 'nvarchar').
+        str_match = re.search(r'(nvarchar|varchar|char|string)\s*\((\d+)\)', raw_lower)
+        if str_match:
+            keyword  = str_match.group(1)
+            length   = str_match.group(2)
+            base_sql_type = dialect_dict["types"].get(keyword, dialect_dict["types"].get("varchar", "VARCHAR"))
+            base_name = base_sql_type.split('(')[0]
             return f"{base_name}({length})"
+
+        # Numeric/decimal types with explicit precision: numeric(p,s), decimal(p,s)
+        num_match = re.search(r'(numeric|decimal)\s*\((\d+)\s*,\s*(\d+)\)', raw_lower)
+        if num_match:
+            keyword   = num_match.group(1)
+            precision = f"{num_match.group(2)},{num_match.group(3)}"
+            base_sql_type = dialect_dict["types"].get(keyword, "NUMERIC")
+            base_name = base_sql_type.split('(')[0]
+            return f"{base_name}({precision})"
+
     # ==============================================================================
 
     # Due to dictionary ordering, longer specific words are matched first!
