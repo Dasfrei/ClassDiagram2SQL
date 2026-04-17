@@ -84,7 +84,7 @@ def convert_xml():
             sql_code, sql_warnings, schema_data = sql_generator.generate_sql(processed_classes, metadata, dialect=chosen_dialect)
             global_warnings.extend(sql_warnings)
             
-            audit_text = sql_generator.generate_audit_report(processed_classes, metadata, dialect=chosen_dialect)
+            audit_text = sql_generator.generate_audit_report(processed_classes, metadata, dialect=chosen_dialect, schema_data=schema_data)
             
             return jsonify({
                 'sql': sql_code,

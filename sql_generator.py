@@ -62,6 +62,9 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
         col_defs = []
         pk_cols = []
         schema_cols = []  # tracks the final column state for schema_data
+        # Tracks constraint names already emitted for this table to prevent
+        # duplicate constraint names that would cause a runtime SQL error.
+        emitted_constraints = set()
 
         # Work on a local copy so repeated calls (e.g. dialect switches) never
         # mutate the shared classes_dict and double-inject the surrogate PK.
@@ -94,7 +97,10 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
             # Professional Data Type Mapping using dialects.py
             # ------------------------------------------------------------------
             sql_type = resolve_sql_type(raw_type, dialect)
-            col['resolved_type'] = sql_type.upper()
+            # Do NOT write resolved_type back to col — col is part of the shared
+            # processed_classes dict. Writing here would mutate it permanently,
+            # causing a MySQL dialect call to overwrite ANSI types for any
+            # subsequent call (e.g. generate_audit_report).
 
             unique_attr = " unique" if col.get('is_unique') else ""
             
@@ -137,6 +143,21 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
                         hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
                         constraint_name = f"{constraint_name[:56]}_{hash_str}"
                         warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_name, hashed=constraint_name))
+
+                    # Deduplicate constraint names within the same table.
+                    # Collision can occur when an inherited PK column (e.g. PESSOA_ID)
+                    # and a separately injected FK column (e.g. FK_PESSOA_ID) both clean
+                    # to the same base name. Append a numeric suffix to make them unique.
+                    if constraint_name in emitted_constraints:
+                        suffix = 2
+                        base = constraint_name
+                        while f"{base}_{suffix}" in emitted_constraints:
+                            suffix += 1
+                        constraint_name = f"{base}_{suffix}"
+                        if len(constraint_name) > 63:
+                            hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                            constraint_name = f"{constraint_name[:56]}_{hash_str}"
+                    emitted_constraints.add(constraint_name)
                     
                     ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
                     delete_rule = col.get('on_delete', 'restrict')
@@ -193,11 +214,19 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
     # schema_data which reflects surrogates and skipped FKs accurately.
     return "\n".join(sql_lines), warnings_list, schema_data
 
-def generate_audit_report(classes_dict, metadata, dialect="ansi"):
+def generate_audit_report(classes_dict, metadata, dialect="ansi", schema_data=None):
     """
     Generates a detailed text report with advanced statistics, warnings, and the data dictionary.
+
+    schema_data (optional): the post-generation dict returned by generate_sql().
+    When provided, FK counts and the data dictionary reflect only the FKs that
+    were actually emitted as ALTER TABLE statements — skipped FKs (composite PK
+    targets) are excluded. If omitted, falls back to processed_classes, which
+    includes skipped FKs and lacks injected surrogate PKs.
     """
-    total_tables = len(classes_dict)
+    # Use schema_data for accurate stats if available; fall back to processed_classes.
+    stat_source = schema_data if schema_data is not None else classes_dict
+    total_tables = len(stat_source)
     
     # ---------------------------------------------------------
     # 1. ADVANCED METRICS TRACKERS
@@ -223,7 +252,7 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi"):
     # ---------------------------------------------------------
     # 2. CALCULATE METRICS
     # ---------------------------------------------------------
-    for node_id, data in classes_dict.items():
+    for node_id, data in stat_source.items():
         table_name = data['table_name'].upper().strip()
         cols = data.get('columns', [])
         
@@ -321,7 +350,7 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi"):
     report_lines.append("\n")
         
     report_lines.append("[4. DATA DICTIONARY BLUEPRINT]")
-    for node_id, data in classes_dict.items():
+    for node_id, data in stat_source.items():
         table_name = data['table_name'].upper().strip()
         report_lines.append(f"\nTABLE: {table_name}")
         
@@ -334,16 +363,20 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi"):
             if not col['name'].strip(): continue
             flags = []
             if col.get('is_pk'): flags.append("PK")
-            if col.get('is_fk'): flags.append(f"FK -> {col['references_table'].upper()}")
+            if col.get('is_fk'): flags.append(f"FK -> {col.get('references_table', '').upper()}")
             if col.get('is_unique'): flags.append("UNIQUE")
-            
+
             flag_str = f" [{', '.join(flags)}]" if flags else ""
-            raw_type = str(col.get('type', 'Unknown'))
-            
-            # Using the dynamic resolver instead of the hardcoded function
-            sql_type = resolve_sql_type(raw_type, dialect)
-            
-            report_lines.append(f"  - {col['name'].upper()} ({raw_type} > {sql_type}){flag_str}")
+
+            if schema_data is not None:
+                # schema_data columns already carry the resolved SQL type
+                sql_type = col.get('type', 'Unknown')
+                report_lines.append(f"  - {col['name'].upper()} ({sql_type}){flag_str}")
+            else:
+                # processed_classes columns carry the raw UML type
+                raw_type = str(col.get('type', 'Unknown'))
+                sql_type = resolve_sql_type(raw_type, dialect)
+                report_lines.append(f"  - {col['name'].upper()} ({raw_type} > {sql_type}){flag_str}")
 
     report_lines.append("\n==============================================================================")
     report_lines.append("END OF REPORT")

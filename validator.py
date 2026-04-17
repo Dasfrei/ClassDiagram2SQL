@@ -91,6 +91,11 @@ def validate_model(classes_dict, relationships_list):
     # --------------------------------------------------------------------------
     # 1. CLASS & ATTRIBUTE VALIDATION
     # --------------------------------------------------------------------------
+    # SQL reserved words — checked against both class names and attribute names.
+    # Defined here (before any loop) to avoid a NameError if the loop body
+    # is ever restructured or the empty-model guard is moved.
+    reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
+
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()
         
@@ -104,7 +109,6 @@ def validate_model(classes_dict, relationships_list):
         seen_classes.add(name.upper())
 
         # Check for reserved SQL keywords in class names
-        reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
         if name.upper() in reserved:
             raise ValueError(Msg.ERR_RESERVED_CLASS.format(name=name))
 
@@ -259,16 +263,25 @@ def validate_model(classes_dict, relationships_list):
             raise ValueError(Msg.ERR_ISOLATED_CLASS.format(name=data['table_name']))
 
     # Detect circular inheritance (A -> B -> A)
-    inheritance_map = {rel['source_id']: rel['target_id'] for rel in relationships_list if rel['type'] == 'Generalization'}
+    # Build a multi-parent map: each child maps to a LIST of parents.
+    inheritance_map = {}
+    for rel in relationships_list:
+        if rel['type'] == 'Generalization':
+            inheritance_map.setdefault(rel['source_id'], []).append(rel['target_id'])
+
     for start_node in inheritance_map:
+        # DFS from each node following all parent branches
         visited = set()
-        curr = start_node
-        while curr in inheritance_map:
-            if curr in visited:
+        stack = list(inheritance_map[start_node])
+        while stack:
+            curr = stack.pop()
+            if curr == start_node:
                 name = classes_dict.get(curr, {}).get('table_name', 'Unknown')
                 raise ValueError(Msg.ERR_CIRCULAR_INHERIT.format(name=name))
+            if curr in visited:
+                continue
             visited.add(curr)
-            curr = inheritance_map[curr]
+            stack.extend(inheritance_map.get(curr, []))
 
     # Detect ambiguous parallel relationships (Multiple lines between same classes without roles)
     # Association class base edges are excluded: they intentionally have no role names

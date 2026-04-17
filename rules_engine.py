@@ -194,10 +194,12 @@ def apply_relational_rules(classes_dict, relationships_list):
     parent_map = {}
     
     # Step 1: Map the inheritance chains
+    # parent_map stores ALL parents per child to correctly handle multiple inheritance.
+    # A dict-comprehension (single-value) would silently drop all but the last parent.
     for rel in relationships_list:
         if rel['type'] == 'Generalization':
-            subclasses_ids.add(rel['source_id']) 
-            parent_map[rel['source_id']] = rel['target_id']
+            subclasses_ids.add(rel['source_id'])
+            parent_map.setdefault(rel['source_id'], []).append(rel['target_id'])
 
     used_table_names = set()
     
@@ -222,15 +224,19 @@ def apply_relational_rules(classes_dict, relationships_list):
         def get_all_ancestor_columns(curr_id):
             all_ancestor_cols = set()
             visited = set()
-            p_id = parent_map.get(curr_id)
-            while p_id:
-                if p_id in visited: break
+            # Use a queue so all branches of multiple inheritance are traversed,
+            # not just the single-parent chain.
+            queue = list(parent_map.get(curr_id, []))
+            while queue:
+                p_id = queue.pop(0)
+                if p_id in visited:
+                    continue
                 visited.add(p_id)
                 parent_data = classes_dict.get(p_id)
                 if parent_data:
                     for c in parent_data['columns']:
                         all_ancestor_cols.add(c['name'].upper())
-                p_id = parent_map.get(p_id)
+                queue.extend(parent_map.get(p_id, []))
             return all_ancestor_cols
 
         ancestor_attribute_names = get_all_ancestor_columns(child_id)
