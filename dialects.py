@@ -89,6 +89,7 @@ SQL_DIALECTS = {
             "enum": "VARCHAR(50)",
             "real": "REAL",
             "float": "FLOAT",
+            "interval": "VARCHAR(255)",  # Must appear before 'int' to prevent substring hijacking
             "int": "INT"
         },
         "default": "VARCHAR(255)"
