@@ -45,7 +45,7 @@ class Msg:
     # ------------------ WARNINGS (Engine Interventions) -----------------------
     # Naming and Type fallbacks
     WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
-    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. Only an ID will be generated."
+    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<name>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     
     # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
@@ -57,7 +57,23 @@ class Msg:
     # Advanced structural interventions
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
-    WARN_ID_HEURISTIC = "[PK Detected] Column '{col}' in '{table}' was marked as Primary Key by naming convention (id* prefix). To make this explicit and suppress this warning, set the attribute type to e.g. 'integer pk' in your modeling tool."
+    WARN_COMPOSITE_PK_TARGET = (
+        "[FK Skipped] Cannot create foreign key from '{table}.{col}' to '{ref_table}': "
+        "'{ref_table}' has a composite Primary Key ({pks}). "
+        "A Foreign Key must reference a complete unique key — not a partial composite. "
+        "-> Solution: Use a single-column PK in '{ref_table}' (remove the extra pk_ attribute), "
+        "or add a UNIQUE constraint on a single column instead."
+    )
+
+    # PK naming convention errors
+    ERR_MULTIPLE_PKS = (
+        "Modeling Error: Class '{name}' has {count} pk_ attribute(s) ({cols}).\n"
+        "-> Solution: Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s) in your modeling tool."
+    )
+    ERR_PK_EMPTY_SUFFIX = (
+        "Modeling Error: Attribute '{col}' in class '{name}' uses the pk_ convention but has no column name after the prefix.\n"
+        "-> Solution: Rename it to 'pk_<column_name>' (e.g. 'pk_id', 'pk_numero') in your modeling tool."
+    )
     
     # ------------------ INFO MESSAGES -----------------------
     # Inform the user how many distinct models or packages were merged and list the classes
@@ -124,6 +140,29 @@ def validate_model(classes_dict, relationships_list):
         if not user_attrs and node_id not in assoc_class_targets:
             warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
 
+        # ------------------------------------------------------------------
+        # PK NAMING CONVENTION: detect attributes named pk_<something>.
+        # The prefix is stripped and <something> becomes the PK column name.
+        # Runs before the attribute loop so the renamed column goes through
+        # normal duplicate/reserved-word/type validation correctly.
+        # ------------------------------------------------------------------
+        pk_prefixed = [col for col in data.get('columns', [])
+                       if str(col.get('name', '')).upper().startswith('PK_')]
+
+        if len(pk_prefixed) > 1:
+            cols_str = ', '.join(str(c['name']) for c in pk_prefixed)
+            raise ValueError(Msg.ERR_MULTIPLE_PKS.format(
+                name=c_name, count=len(pk_prefixed), cols=cols_str
+            ))
+
+        for pk_col in pk_prefixed:
+            suffix = str(pk_col['name'])[3:]  # strip 'PK_' (names are already uppercase from slugify)
+            if not suffix:
+                raise ValueError(Msg.ERR_PK_EMPTY_SUFFIX.format(col=pk_col['name'], name=c_name))
+            pk_col['name'] = suffix
+            pk_col['is_pk'] = True
+        # ------------------------------------------------------------------
+
         for col in data.get('columns', []):
             attr_name = col.get('name', '').strip().upper()
             if not attr_name: continue
@@ -136,19 +175,6 @@ def validate_model(classes_dict, relationships_list):
             # Check for reserved SQL keywords in attribute names
             if attr_name in reserved:
                 raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
-
-            # ------------------------------------------------------------------
-            # EXPLICIT PK ANNOTATION: detect 'pk' keyword in the type string.
-            # Runs before the type validation so 'integer pk' is not flagged.
-            # Accepts: 'integer pk', 'bigint pk', 'pk', '(pk)', 'INTEGER PK', etc.
-            # Strips the 'pk' marker and sets is_pk=True on the column dict.
-            # ------------------------------------------------------------------
-            raw_type_for_pk = str(col.get('type', ''))
-            if re.search(r'\bpk\b', raw_type_for_pk, re.IGNORECASE):
-                col['is_pk'] = True
-                cleaned = re.sub(r'\bpk\b', '', raw_type_for_pk, flags=re.IGNORECASE)
-                cleaned = cleaned.strip(' ()')
-                col['type'] = cleaned if cleaned.strip() else 'integer'
 
             # Validate data types and fallback to varchar if unknown
             raw_type = str(col.get('type', '')).lower()
@@ -245,9 +271,15 @@ def validate_model(classes_dict, relationships_list):
             curr = inheritance_map[curr]
 
     # Detect ambiguous parallel relationships (Multiple lines between same classes without roles)
+    # Association class base edges are excluded: they intentionally have no role names
+    # (they are the N:M that the association class annotates, not a loose floating line).
+    assoc_base_edge_ids = {rel['source_id'] for rel in relationships_list if rel['type'] == 'Annotation Edge'}
+
     pair_counts = {}
     for rel in relationships_list:
         if rel['type'] in ['UndirectedAssociation', 'Aggregation', 'Composition']:
+            if rel['edge_id'] in assoc_base_edge_ids:
+                continue
             pair = tuple(sorted([str(rel['source_id']), str(rel['target_id'])]))
             pair_counts[pair] = pair_counts.get(pair, 0) + 1
 
@@ -255,7 +287,9 @@ def validate_model(classes_dict, relationships_list):
         if count > 1:
             c1 = classes_dict.get(pair[0], {}).get('table_name', 'Unknown')
             c2 = classes_dict.get(pair[1], {}).get('table_name', 'Unknown')
-            for rel in [r for r in relationships_list if tuple(sorted([r['source_id'], r['target_id']])) == pair]:
+            for rel in [r for r in relationships_list
+                        if tuple(sorted([r['source_id'], r['target_id']])) == pair
+                        and r['edge_id'] not in assoc_base_edge_ids]:
                 if not rel.get('role_start') and not rel.get('role_end') and not rel.get('name'):
                     raise ValueError(Msg.ERR_AMBIGUOUS_REL.format(c1=c1, c2=c2))
 

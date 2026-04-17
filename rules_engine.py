@@ -213,27 +213,6 @@ def apply_relational_rules(classes_dict, relationships_list):
             
         used_table_names.add(t_name)
         data['table_name'] = t_name
-        
-        is_subclass = node_id in subclasses_ids
-        
-        for col in data['columns']:
-            # Layer 1: explicit 'pk' annotation already set is_pk=True in the validator.
-            # Respect that decision — do not interfere with explicitly marked PKs.
-            if col.get('is_pk'):
-                continue
-
-            if col['name'].lower().startswith('id') or col['name'].lower() == 'id':
-                if is_subclass:
-                    col['is_pk'] = False  # Strip default ID, it will inherit from Parent
-                else:
-                    # Mark as PK but preserve the original column name.
-                    # Renaming (e.g. id_pessoa → PESSOARESPONSAVEL_ID) is avoided
-                    # because it discards the user's intent silently.
-                    # FK references in pk_map will use the original name correctly.
-                    col['is_pk'] = True
-                    warnings_list.append(Msg.WARN_ID_HEURISTIC.format(
-                        table=t_name, col=col['name']
-                    ))
 
     # Step 3: Remove redundant columns from Subclasses (Inherited attributes)
     for child_id in subclasses_ids:
@@ -307,8 +286,15 @@ def apply_relational_rules(classes_dict, relationships_list):
             
             if parent_class and child_class:
                 parent_name = parent_class['table_name'].upper()
-                parent_pk_name = f"{parent_name}_ID"
                 parent_pk_type = _get_pk_type(parent_class)
+
+                # Use the parent's actual PK column name if one exists (set by
+                # validator via pk_ convention). Fall back to the surrogate name
+                # the sql_generator will inject if the parent has no explicit PK.
+                parent_pk_name = next(
+                    (c['name'] for c in parent_class['columns'] if c.get('is_pk')),
+                    f"{parent_name}_ID"
+                )
                 
                 # Check to prevent duplicate injection
                 existing_cols = [c['name'] for c in child_class['columns']]

@@ -29,13 +29,31 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
         sql_lines.append("-- ==============================================================================\n")
 
     # 2. MAP ACTUAL PRIMARY KEYS (Crucial for Inheritance)
+    # Tables with a single-column PK go into pk_map and can be FK targets.
+    # Tables with a composite PK go into composite_pk_tables — any FK pointing
+    # at them is ambiguous (which columns to include?) and will be skipped with
+    # a warning rather than generating invalid SQL.
     pk_map = {}
+    composite_pk_tables = {}
+
     for node_id, data in classes_dict.items():
         table_name = data['table_name'].upper().strip()
-        pk_col = next((col['name'].upper() for col in data['columns'] if col.get('is_pk')), f"{table_name}_ID")
-        pk_map[table_name] = pk_col
+        pk_cols = [col['name'].upper() for col in data['columns'] if col.get('is_pk')]
+
+        if len(pk_cols) == 1:
+            pk_map[table_name] = pk_cols[0]
+        elif len(pk_cols) > 1:
+            composite_pk_tables[table_name] = pk_cols
+        else:
+            # No PK yet — surrogate will be injected below; register the expected name
+            pk_map[table_name] = f"{table_name}_ID"
 
     # 3. GENERATE TABLES AND COLUMNS
+    # schema_data is built in parallel and reflects the actual state after all
+    # sql_generator decisions: surrogates injected, skipped FKs removed, types resolved.
+    # This is returned alongside the SQL so the frontend preview stays in sync.
+    schema_data = {}
+
     for node_id, data in classes_dict.items():
         table_name = data['table_name'].upper().strip()
         sql_lines.append(f"create table {table_name}")
@@ -43,6 +61,7 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
         
         col_defs = []
         pk_cols = []
+        schema_cols = []  # tracks the final column state for schema_data
 
         # Work on a local copy so repeated calls (e.g. dialect switches) never
         # mutate the shared classes_dict and double-inject the surrogate PK.
@@ -94,29 +113,57 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
                 pk_cols.append(name)
 
             # 4. FOREIGN KEY CONSTRAINTS (Prepared for later ALTER TABLE)
+            fk_skipped = False
             if col.get('is_fk'):
                 ref_table = col['references_table'].upper()
-                
-                clean_col_name = name.replace("FK_", "") if name.startswith("FK_") else name
-                constraint_name = f"FK_{table_name}_{clean_col_name}"
-                
-                # Prevent database length limits crash (Max 63 characters for Postgres/MySQL)
-                if len(constraint_name) > 63:
-                    original_name = constraint_name # Grava o original
-                    hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
-                    constraint_name = f"{constraint_name[:56]}_{hash_str}"
-                    # Dispara o aviso
-                    warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_name, hashed=constraint_name))
-                
-                ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
-                delete_rule = col.get('on_delete', 'restrict')
-                
-                alter_statements.append(
-                    f"alter table {table_name}\n"
-                    f"   add constraint {constraint_name} foreign key ({name})\n"
-                    f"   references {ref_table}({ref_pk})\n"
-                    f"   on delete {delete_rule} on update cascade\n;"
-                )
+
+                # Guard: if the referenced table has a composite PK, a single-column
+                # FK cannot reference it validly. Skip generation and warn instead.
+                if ref_table in composite_pk_tables:
+                    warnings_list.append(Msg.WARN_COMPOSITE_PK_TARGET.format(
+                        table=table_name,
+                        col=name,
+                        ref_table=ref_table,
+                        pks=', '.join(composite_pk_tables[ref_table])
+                    ))
+                    fk_skipped = True
+                else:
+                    clean_col_name = name.replace("FK_", "") if name.startswith("FK_") else name
+                    constraint_name = f"FK_{table_name}_{clean_col_name}"
+                    
+                    # Prevent database length limits crash (Max 63 characters for Postgres/MySQL)
+                    if len(constraint_name) > 63:
+                        original_name = constraint_name
+                        hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                        constraint_name = f"{constraint_name[:56]}_{hash_str}"
+                        warnings_list.append(Msg.WARN_TRUNCATION.format(original=original_name, hashed=constraint_name))
+                    
+                    ref_pk = pk_map.get(ref_table, f"{ref_table}_ID")
+                    delete_rule = col.get('on_delete', 'restrict')
+                    
+                    alter_statements.append(
+                        f"alter table {table_name}\n"
+                        f"   add constraint {constraint_name} foreign key ({name})\n"
+                        f"   references {ref_table}({ref_pk})\n"
+                        f"   on delete {delete_rule} on update cascade\n;"
+                    )
+
+            # Record column final state for schema_data
+            schema_col = {
+                "name": name,
+                "type": sql_type.upper(),
+                "is_pk": bool(col.get('is_pk')),
+                "is_fk": bool(col.get('is_fk')) and not fk_skipped,
+                "is_unique": bool(col.get('is_unique')),
+            }
+            if col.get('is_fk') and not fk_skipped:
+                schema_col["references_table"] = col['references_table']
+            schema_cols.append(schema_col)
+
+        schema_data[node_id] = {
+            "table_name": data['table_name'],
+            "columns": schema_cols
+        }
 
         sql_lines.append(",\n".join(col_defs))
         
@@ -142,8 +189,9 @@ def generate_sql(classes_dict, metadata=None, dialect="ansi"):
     if alter_statements:
         sql_lines.append("\n" + "\n".join(alter_statements))
 
-    # Return BOTH the final SQL string AND the captured warnings
-    return "\n".join(sql_lines), warnings_list
+    # Return the final SQL string, captured warnings, and the post-generation
+    # schema_data which reflects surrogates and skipped FKs accurately.
+    return "\n".join(sql_lines), warnings_list, schema_data
 
 def generate_audit_report(classes_dict, metadata, dialect="ansi"):
     """

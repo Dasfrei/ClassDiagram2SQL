@@ -81,7 +81,7 @@ def convert_xml():
             }
             
             # 4. GENERATE OUTPUTS
-            sql_code, sql_warnings = sql_generator.generate_sql(processed_classes, metadata, dialect=chosen_dialect)
+            sql_code, sql_warnings, schema_data = sql_generator.generate_sql(processed_classes, metadata, dialect=chosen_dialect)
             global_warnings.extend(sql_warnings)
             
             audit_text = sql_generator.generate_audit_report(processed_classes, metadata, dialect=chosen_dialect)
@@ -91,7 +91,7 @@ def convert_xml():
                 'audit': audit_text,
                 'base_name': base_filename,
                 'compact_date': compact_date,
-                'schema_data': processed_classes,
+                'schema_data': schema_data,
                 'warnings': global_warnings # The Frontend receives all aggregated messages!
             })
         except ValueError as ve:
