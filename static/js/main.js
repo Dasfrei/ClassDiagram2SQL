@@ -36,7 +36,7 @@ document.addEventListener("DOMContentLoaded", function () {
             // Clean and simple display for the selected file
             dropText.innerHTML = `
                 <strong>File Selected:</strong><br>
-                ${file.name}<br>
+                ${escapeHtml(file.name)}<br>
                 <small class="text-success fw-bold">Ready for generation</small>
             `;
 
@@ -125,7 +125,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 if (data.warnings && data.warnings.length > 0) {
                     let warningsHtml = "The model was structurally sound, but the system made auto-corrections:<br><ul class='mt-2 mb-0 ps-3'>";
                     data.warnings.forEach(w => {
-                        warningsHtml += `<li><small>${w}</small></li>`;
+                        warningsHtml += `<li><small>${escapeHtml(w)}</small></li>`;
                     });
                     warningsHtml += "</ul>";
                     showStatus("warning", "Validation Successful (with Auto-Corrections) ⚠️", warningsHtml);
