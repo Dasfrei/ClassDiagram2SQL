@@ -71,7 +71,7 @@ def convert_xml():
             # Formats for timestamps and filenames
             now = datetime.datetime.now().astimezone()
             readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
-            compact_date = now.strftime("%Y%m%d")
+            compact_date = now.strftime("%Y%m%d_%H%M%S")
             base_filename = os.path.splitext(safe_filename)[0]
             
             metadata = {

@@ -328,7 +328,7 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi", schema_data=No
     report_lines.append("==============================================================================")
     report_lines.append(f"Source File  : {metadata.get('filename', 'Unknown')}")
     report_lines.append(f"Generated On : {metadata.get('timestamp', 'Unknown')}")
-    report_lines.append(f"Engine       : MoldaSQL (Dialect: {dialect.upper()})")
+    report_lines.append(f"Engine       : ClassDiagram2SQL (Dialect: {dialect.upper()})")
     report_lines.append("==============================================================================\n")
     
     report_lines.append("[1. EXECUTIVE SUMMARY]")

@@ -47,7 +47,14 @@ document.addEventListener("DOMContentLoaded", function () {
     dropZone.addEventListener("click", () => fileInput.click());
     dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
     dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
-    dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; updateFileDisplay(); } });
+    dropZone.addEventListener("drop", (e) => { 
+        e.preventDefault(); 
+        dropZone.classList.remove("dragover"); 
+        if (e.dataTransfer.files.length) { 
+            fileInput.files = e.dataTransfer.files; 
+            updateFileDisplay(); 
+        } 
+    });
     fileInput.addEventListener("change", updateFileDisplay);
 
     // --- Backend Integration (Form Submission) ---
@@ -103,7 +110,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                 severity = 2;                        // High Priority
                             }
                             else if (tag.includes("Added") || tag.includes("Merge")) {
-                                badgeClass = "bg-info text-dark"; // Cyan (Changed from primary to info for better contrast)
+                                badgeClass = "bg-info text-dark"; // Cyan 
                                 severity = 3;                     // Medium Priority
                             }
                             else {
@@ -134,6 +141,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
                     auditOutput.innerHTML = warningsHtml + "</ul>";
                     showStatus("warning", "Audit Complete ⚠️", `Success with <strong>${data.warnings.length}</strong> automated corrections. Check the <strong>Audit Log</strong>.`);
+                } else {
+                    auditOutput.innerHTML = `
+                        <div class="text-center p-5 mt-4">
+                            <i class="bi bi-check-circle text-success display-1"></i>
+                            <h5 class="mt-3 fw-bold">Clean Audit!</h5>
+                            <p class="text-muted">The UML diagram complies with all structural rules. No interventions were needed.</p>
+                        </div>`;
+                    showStatus("success", "Validation Successful! ✅", "The diagram is perfectly structured.");
                 }
 
                 // Update SQL and Schema Preview
@@ -180,6 +195,7 @@ document.addEventListener("DOMContentLoaded", function () {
             table.columns.forEach(col => {
                 let badges = col.is_pk ? '<span class="badge bg-warning text-dark ms-2">PK</span>' : '';
                 badges += col.is_fk ? `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(col.references_table)}</span>` : '';
+                badges += col.is_unique ? '<span class="badge bg-secondary ms-1">UNIQUE</span>' : '';
                 html += `<li class="mb-1"><strong>${escapeHtml(col.name)}</strong> (${escapeHtml(col.type)})${badges}</li>`;
             });
             html += `</ul></li>`;
@@ -189,22 +205,21 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"}[m])); }
 
-    // --- Search, Copy and Download handlers ---
+    // --- Search and Copy Handlers ---
     schemaSearch.addEventListener("input", (e) => {
         const term = e.target.value.toLowerCase();
-        document.querySelectorAll(".schema-table-item").forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? "" : "none");
+        document.querySelectorAll(".schema-table-item").forEach(el => {
+            el.style.display = el.innerText.toLowerCase().includes(term) ? "" : "none";
+        });
     });
 
-    btnCopy.addEventListener("click", () => { navigator.clipboard.writeText(currentSQL); btnCopy.innerText = "Copied!"; setTimeout(() => btnCopy.innerText = "Copy SQL", 2000); });
-
-    btnDownloadSql.addEventListener("click", () => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([currentSQL], { type: "text/sql" }));
-        a.download = `${fileBaseName}_${dialectSelect.value.toUpperCase()}.sql`;
-        a.click();
+    btnCopy.addEventListener("click", () => { 
+        navigator.clipboard.writeText(currentSQL); 
+        btnCopy.innerText = "Copied!"; 
+        setTimeout(() => btnCopy.innerText = "Copy SQL", 2000); 
     });
 
-    // --- ZIP Download handler with dynamic naming and truncation ---
+    // --- ZIP Download Handler (Dynamic Naming & Truncation) ---
     btnDownloadZip.addEventListener("click", () => {
         if (typeof JSZip === 'undefined') {
             alert("Error: JSZip library is not loaded.");
@@ -214,32 +229,31 @@ document.addEventListener("DOMContentLoaded", function () {
         const zip = new JSZip();
         const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
 
-        // 1. Logic to truncate the original filename if it's too long (e.g., > 20 chars)
-        // This prevents the final ZIP name from breaking OS display limits.
+        // Logic to truncate the original filename if it's too long
         const maxNameLength = 20;
         const displayName = fileBaseName.length > maxNameLength 
             ? fileBaseName.substring(0, maxNameLength) + "_etc" 
             : fileBaseName;
 
-        // 2. Add files to the archive using original names for clarity inside the ZIP
-        zip.file(`${fileBaseName}_${engine}.sql`, currentSQL);
-        zip.file(`${fileBaseName}_Audit_Report.txt`, currentAudit);
+        // Add files to the archive using original names for clarity inside the ZIP
+        zip.file(`${displayName}_${engine}.sql`, currentSQL);
+        zip.file(`${displayName}_Audit_Report.txt`, currentAudit);
 
-        // 3. Generate the ZIP with the requested format: Tool_FileName_Timestamp.zip
+        // Generate the ZIP with the requested format
         zip.generateAsync({ type: "blob" }).then(blob => {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
             
-            // Format: MoldaSQL_OriginalFile_20240417.zip
-            a.download = `MoldaSQL_${displayName}_${fileDate}.zip`;
+            // Format: ClassDiagram2SQL_OriginalFile_20260418_143005.zip
+            a.download = `ClassDiagram2SQL_${displayName}_${fileDate}.zip`;
             
             a.click();
             URL.revokeObjectURL(url);
         });
     });
 
-    // --- Single SQL Download handler (Matching the new naming style) ---
+    // --- Single SQL Download Handler (Matching the new naming style) ---
     btnDownloadSql.addEventListener("click", () => {
         const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
         const blob = new Blob([currentSQL], { type: "text/sql" });
@@ -253,7 +267,8 @@ document.addEventListener("DOMContentLoaded", function () {
             ? fileBaseName.substring(0, maxNameLength) 
             : fileBaseName;
 
-        a.download = `${displayName}_${engine}_${fileDate}.sql`;
+        // Format: ClassDiagram2SQL_OriginalFile_ANSI_20260418_143005.sql
+        a.download = `ClassDiagram2SQL_${displayName}_${engine}_${fileDate}.sql`;
         a.click();
         URL.revokeObjectURL(url);
     });
