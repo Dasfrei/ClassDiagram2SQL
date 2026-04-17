@@ -129,19 +129,27 @@ def validate_model(classes_dict, relationships_list):
 
     # Association class targets are empty by design — the rules engine injects
     # their FK/PK columns later via transform_to_associative_table.
-    # Suppress WARN_EMPTY_TABLE for these to avoid a misleading false positive.
+    # Subclasses are also empty by design — they receive their PK via inheritance
+    # from the parent, not via a surrogate injection.
+    # Both are suppressed to avoid misleading WARN_EMPTY_TABLE messages.
     assoc_class_targets = {
         rel['target_id']
         for rel in relationships_list
         if rel['type'] == 'Annotation Edge'
     }
+    subclass_ids = {
+        rel['source_id']
+        for rel in relationships_list
+        if rel['type'] == 'Generalization'
+    }
+    suppress_empty_warn = assoc_class_targets | subclass_ids
     
     for node_id, data in classes_dict.items():
         c_name = data['table_name'].upper()
         seen_attrs = set()
         
         user_attrs = data.get('columns', [])
-        if not user_attrs and node_id not in assoc_class_targets:
+        if not user_attrs and node_id not in suppress_empty_warn:
             warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
 
         # ------------------------------------------------------------------

@@ -216,24 +216,34 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
     function renderSchemaTree(schemaData) {
         if (!schemaData) return '<div class="alert alert-warning">Warning: No schema data.</div>';
         let html = '<ul class="list-unstyled mb-0">';
         for (const [nodeId, table] of Object.entries(schemaData)) {
             html += `<li class="mb-4 schema-table-item">
                         <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
-                            ${table.table_name || 'UNKNOWN_TABLE'}
+                            ${escapeHtml(table.table_name) || 'UNKNOWN_TABLE'}
                         </div>
                         <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">`;
             if (table.columns && Array.isArray(table.columns)) {
                 table.columns.forEach(col => {
                     if (!col.name || col.name.trim() === '') return;
                     let badges = '';
-                    if (col.is_pk) badges += '<span class="badge bg-warning text-dark ms-2">PK</span>'; 
-                    if (col.is_fk) badges += `<span class="badge bg-info text-dark ms-2">FK -> ${col.references_table}</span>`; 
-                    if (col.is_unique) badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>'; 
-                    const displayType = col.resolved_type ? col.resolved_type : (col.type || 'Unknown');
-                    html += `<li class="mb-1"><strong>${col.name}</strong> <span class="text-muted fw-bold">(${displayType})</span>${badges}</li>`;
+                    if (col.is_pk) badges += '<span class="badge bg-warning text-dark ms-2">PK</span>';
+                    if (col.is_fk) badges += `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(col.references_table)}</span>`;
+                    if (col.is_unique) badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>';
+                    const displayType = col.type || 'Unknown';
+                    html += `<li class="mb-1"><strong>${escapeHtml(col.name)}</strong> <span class="text-muted fw-bold">(${escapeHtml(displayType)})</span>${badges}</li>`;
                 });
             } else {
                 html += `<li class="text-muted fst-italic">No columns defined</li>`;

@@ -259,10 +259,13 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi", schema_data=No
         # Artificial vs Natural PKs Check
         pk_cols = [c for c in cols if c.get('is_pk')]
         if not pk_cols:
+            # stat_source is schema_data: surrogates already present, this branch
+            # will never be reached. When stat_source is processed_classes (no
+            # schema_data provided) this still works correctly as before.
             artificial_pks += 1
             injected_pk_warnings.append(f"(!) [Auto-Correction] Table '{table_name}' had no Primary Key. System injected '{table_name}_ID (integer)'.")
             total_columns += 1
-            type_counts["Integer"] += 1  # Injected PKs are integers
+            type_counts["Integer"] += 1
         else:
             natural_pks += 1
             
@@ -307,6 +310,14 @@ def generate_audit_report(classes_dict, metadata, dialect="ansi", schema_data=No
             junction_tables += 1
 
     avg_columns = round(total_columns / total_tables, 1) if total_tables > 0 else 0
+
+    # When schema_data is provided, all tables already have PKs injected, so
+    # artificial_pks stays 0 from the loop above. Recover the true count from
+    # the [PK Added] warnings that were emitted during SQL generation.
+    if schema_data is not None:
+        pk_added_count = sum(1 for w in metadata.get('warnings', []) if '[PK Added]' in w)
+        artificial_pks = pk_added_count
+        natural_pks = total_tables - artificial_pks
 
     # ---------------------------------------------------------
     # 3. BUILD REPORT LINES
