@@ -1,11 +1,11 @@
 document.addEventListener("DOMContentLoaded", function () {
-    // --- UI Elements ---
+    // --- UI Element Selectors ---
     const dropZone = document.getElementById("dropZone");
     const fileInput = document.getElementById("xmlFile");
     const dropText = document.getElementById("dropText");
     const uploadForm = document.getElementById("uploadForm");
     
-    const toolSelect = document.getElementById("source-tool"); // NEW: Tool selector
+    const toolSelect = document.getElementById("source-tool");
     const dialectSelect = document.getElementById("sql-dialect");
     const statusArea = document.getElementById("statusArea");
     const statusTitle = document.getElementById("statusTitle");
@@ -13,6 +13,9 @@ document.addEventListener("DOMContentLoaded", function () {
     
     const sqlOutput = document.getElementById("sqlOutput");
     const treeOutput = document.getElementById("treeOutput");
+    const auditOutput = document.getElementById("auditOutput");
+    const auditCountBadge = document.getElementById("auditCount");
+    
     const searchContainer = document.getElementById("searchContainer");
     const schemaSearch = document.getElementById("schemaSearch");
 
@@ -20,100 +23,43 @@ document.addEventListener("DOMContentLoaded", function () {
     const btnDownloadSql = document.getElementById("btnDownloadSql");
     const btnDownloadZip = document.getElementById("btnDownloadZip");
 
-    // --- State Variables ---
+    // --- State Management ---
     let currentSQL = ""; 
     let currentAudit = "";
     let fileBaseName = "";
     let fileDate = "";
 
     /**
-     * Updates the UI when a file is selected or removed
+     * Updates file preview in the drop zone
      */
     function updateFileDisplay() {
         if (fileInput.files.length > 0) {
             const file = fileInput.files[0];
-            
-            // Clean and simple display for the selected file
-            dropText.innerHTML = `
-                <strong>File Selected:</strong><br>
-                ${escapeHtml(file.name)}<br>
-                <small class="text-success fw-bold">Ready for generation</small>
-            `;
-
+            dropText.innerHTML = `<strong>File Selected:</strong><br>${escapeHtml(file.name)}<br><small class="text-success fw-bold">Ready for generation</small>`;
             dropZone.classList.add("file-selected");
-
-            // Reset outputs
-            if (treeOutput) {
-                treeOutput.innerHTML = "Waiting for generation...";
-                treeOutput.classList.add("text-muted");
-            }
-            if (sqlOutput) {
-                sqlOutput.textContent = "Waiting for generation...";
-                sqlOutput.classList.add("text-muted");
-            }
-
-            btnCopy.classList.add("d-none");
-            btnDownloadSql.classList.add("d-none");
-            btnDownloadZip.classList.add("d-none");
-            statusArea.classList.add("d-none");
-
-            if (searchContainer) searchContainer.classList.add("d-none");
-            if (schemaSearch) schemaSearch.value = "";
-
         } else {
-            // Default dropzone text updated to be universal
             dropText.innerHTML = `<i class="bi bi-cloud-arrow-up display-6 d-block mb-2"></i>Drag & Drop your XML/XMI file here<br>or click to browse`;
             dropZone.classList.remove("file-selected");
         }
     }
 
-    // --- Drag and Drop Event Listeners ---
+    // --- Interaction Listeners ---
     dropZone.addEventListener("click", () => fileInput.click());
-    
-    dropZone.addEventListener("dragover", (e) => { 
-        e.preventDefault(); 
-        if (!dropZone.classList.contains("file-selected")) dropZone.classList.add("dragover"); 
-    });
-    
+    dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
     dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
-    
-    dropZone.addEventListener("drop", (e) => { 
-        e.preventDefault(); 
-        dropZone.classList.remove("dragover"); 
-        if (e.dataTransfer.files.length) { 
-            fileInput.files = e.dataTransfer.files; 
-            updateFileDisplay(); 
-        } 
-    });
-    
+    dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; updateFileDisplay(); } });
     fileInput.addEventListener("change", updateFileDisplay);
 
-    // --- Auto-submit Triggers ---
-    // Automatically re-generate SQL if the user changes the Dialect or Tool after uploading
-    function triggerAutoSubmit() {
-        if (fileInput.files.length > 0) {
-            uploadForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-        }
-    }
-
-    if (dialectSelect) dialectSelect.addEventListener("change", triggerAutoSubmit);
-    if (toolSelect) toolSelect.addEventListener("change", triggerAutoSubmit); // NEW: Listen to tool changes
-
-    // --- Form Submission ---
+    // --- Backend Integration (Form Submission) ---
     uploadForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        
         if (!fileInput.files.length) {
-            showStatus("error", "Error", "Please select an XML/XMI file before generating SQL.");
+            showStatus("error", "Error", "Please select a file first.");
             return;
         }
 
-        // Using native FormData with the form element automatically captures all inputs
-        // that have a 'name' attribute (file, tool, dialect). This is cleaner and safer!
         const formData = new FormData(uploadForm);
-
         const btnConvert = document.getElementById("btnConvert");
-        const originalBtnText = btnConvert.innerText;
         btnConvert.innerText = "Processing...";
         btnConvert.disabled = true;
 
@@ -122,145 +68,193 @@ document.addEventListener("DOMContentLoaded", function () {
             const data = await response.json();
 
             if (response.ok) {
+                // Clear Previous Audit Content
+                auditOutput.innerHTML = "";
+                auditCountBadge.classList.add("d-none");
+
+                // --- Process Model Interventions (Warnings) ---
                 if (data.warnings && data.warnings.length > 0) {
-                    let warningsHtml = "The model was structurally sound, but the system made auto-corrections:<br><ul class='mt-2 mb-0 ps-3'>";
+                    auditCountBadge.innerText = data.warnings.length;
+                    auditCountBadge.classList.remove("d-none");
+
+                    let warningsHtml = `<div class='mb-3 p-3 bg-light border-start border-4 border-warning rounded'>
+                        <h6 class='fw-bold mb-1'>Audit Summary</h6>
+                        <p class='text-muted small mb-0'>The engine auto-corrected ${data.warnings.length} structural issues. Ordered by severity.</p>
+                    </div><ul class='list-group shadow-sm mb-4'>`;
+                    
+                    // 1. Create an array to hold parsed and scored warnings
+                    let parsedWarnings = [];
+
                     data.warnings.forEach(w => {
-                        warningsHtml += `<li><small>${escapeHtml(w)}</small></li>`;
+                        const match = w.match(/^\[(.*?)\]\s*(.*)$/);
+                        let tag = "Info", msg = w, badgeClass = "bg-secondary", severity = 99; 
+
+                        if (match) {
+                            tag = match[1]; 
+                            msg = match[2];
+                            
+                            // 2. Assign Semantic Colors and Severity Weights
+                            if (tag.includes("FK Skipped")) {
+                                badgeClass = "bg-danger"; // Red
+                                severity = 1;             // Highest Priority
+                            }
+                            else if (tag.includes("Renamed") || tag.includes("Shortened") || tag.includes("Recursive") || tag.includes("Collision")) {
+                                badgeClass = "bg-warning text-dark"; // Yellow
+                                severity = 2;                        // High Priority
+                            }
+                            else if (tag.includes("Added") || tag.includes("Merge")) {
+                                badgeClass = "bg-info text-dark"; // Cyan (Changed from primary to info for better contrast)
+                                severity = 3;                     // Medium Priority
+                            }
+                            else {
+                                // Empty Class, Type Replaced, etc.
+                                badgeClass = "bg-secondary"; // Gray
+                                severity = 4;                // Lowest Priority
+                            }
+                        }
+                        parsedWarnings.push({ tag, msg, badgeClass, severity });
                     });
-                    warningsHtml += "</ul>";
-                    showStatus("warning", "Validation Successful (with Auto-Corrections) ⚠️", warningsHtml);
-                } else {
-                    showStatus("success", "Validation Successful! ✅", "The diagram complies with all structural rules.");
+
+                    // 3. Sort the array: First by Severity, then Alphabetically by Tag to group them perfectly
+                    parsedWarnings.sort((a, b) => {
+                        if (a.severity !== b.severity) {
+                            return a.severity - b.severity; // Ascending order (1 comes first)
+                        }
+                        return a.tag.localeCompare(b.tag);  // Alphabetical grouping for identical severities
+                    });
+
+                    // 4. Generate the HTML from the sorted list
+                    parsedWarnings.forEach(item => {
+                        warningsHtml += `
+                            <li class="list-group-item d-flex justify-content-start align-items-start p-3">
+                                <span class="badge ${item.badgeClass} me-3 mt-1 flex-shrink-0" style="min-width: 120px;">${escapeHtml(item.tag)}</span>
+                                <div class="text-dark text-break fw-medium" style="font-size: 0.88rem;">${escapeHtml(item.msg)}</div>
+                            </li>`;
+                    });
+
+                    auditOutput.innerHTML = warningsHtml + "</ul>";
+                    showStatus("warning", "Audit Complete ⚠️", `Success with <strong>${data.warnings.length}</strong> automated corrections. Check the <strong>Audit Log</strong>.`);
                 }
-                
+
+                // Update SQL and Schema Preview
                 currentSQL = data.sql;
                 currentAudit = data.audit;
                 fileBaseName = data.base_name;
                 fileDate = data.compact_date;
 
                 sqlOutput.textContent = currentSQL;
-                sqlOutput.classList.remove("text-muted");
+                treeOutput.innerHTML = renderSchemaTree(data.schema_data);
                 
-                if (treeOutput) {
-                    treeOutput.innerHTML = renderSchemaTree(data.schema_data);
-                    treeOutput.classList.remove("text-muted");
-                    if (searchContainer) searchContainer.classList.remove("d-none");
-                }
-
+                // Show action buttons and tools
+                searchContainer.classList.remove("d-none");
                 btnCopy.classList.remove("d-none");
                 btnDownloadSql.classList.remove("d-none");
                 btnDownloadZip.classList.remove("d-none");
 
             } else {
-                showStatus("error", "Modeling Error Detected", data.error);
-                sqlOutput.textContent = "-- SQL generation aborted due to modeling constraints.\n-- Check the error message above.";
-                sqlOutput.classList.add("text-muted");
+                showStatus("error", "Error", data.error);
             }
-        } catch (error) {
-            console.error("Browser Error:", error);
-            showStatus("error", "System Error", `An error occurred in the browser: ${error.message}`);
+        } catch (err) {
+            showStatus("error", "System Error", err.message);
         } finally {
-            btnConvert.innerText = originalBtnText;
+            btnConvert.innerText = "Generate SQL";
             btnConvert.disabled = false;
         }
     });
 
-    // --- Helper Functions ---
-    function showStatus(type, title, message) {
-        statusArea.classList.remove("d-none", "alert-danger", "alert-success", "alert-warning");
-        if (type === "error") {
-            statusArea.classList.add("alert-danger");
-        } else if (type === "warning") {
-            statusArea.classList.add("alert-warning");
-        } else {
-            statusArea.classList.add("alert-success");
-        }
+    // --- Auxiliary Functions ---
+    function showStatus(type, title, msg) {
+        statusArea.className = `alert shadow-sm alert-${type === "error" ? "danger" : (type === "warning" ? "warning" : "success")}`;
         statusTitle.innerText = title;
-        statusMessage.innerHTML = message;
+        statusMessage.innerHTML = msg;
+        statusArea.classList.remove("d-none");
     }
 
-    btnCopy.addEventListener("click", () => {
-        navigator.clipboard.writeText(currentSQL);
-        const originalText = btnCopy.innerText;
-        btnCopy.innerText = "Copied!";
-        setTimeout(() => btnCopy.innerText = originalText, 2000);
+    function renderSchemaTree(data) {
+        if (!data) return "No data available.";
+        let html = '<ul class="list-unstyled">';
+        Object.values(data).forEach(table => {
+            html += `<li class="mb-4 schema-table-item">
+                <div class="fw-bold text-primary border-bottom pb-1 mb-2">${escapeHtml(table.table_name)}</div>
+                <ul class="list-unstyled ps-3 small font-monospace">`;
+            table.columns.forEach(col => {
+                let badges = col.is_pk ? '<span class="badge bg-warning text-dark ms-2">PK</span>' : '';
+                badges += col.is_fk ? `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(col.references_table)}</span>` : '';
+                html += `<li class="mb-1"><strong>${escapeHtml(col.name)}</strong> (${escapeHtml(col.type)})${badges}</li>`;
+            });
+            html += `</ul></li>`;
+        });
+        return html + '</ul>';
+    }
+
+    function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"}[m])); }
+
+    // --- Search, Copy and Download handlers ---
+    schemaSearch.addEventListener("input", (e) => {
+        const term = e.target.value.toLowerCase();
+        document.querySelectorAll(".schema-table-item").forEach(el => el.style.display = el.innerText.toLowerCase().includes(term) ? "" : "none");
     });
+
+    btnCopy.addEventListener("click", () => { navigator.clipboard.writeText(currentSQL); btnCopy.innerText = "Copied!"; setTimeout(() => btnCopy.innerText = "Copy SQL", 2000); });
 
     btnDownloadSql.addEventListener("click", () => {
-        const blob = new Blob([currentSQL], { type: "text/sql" });
-        const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
-        a.href = url;
-        const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
-        a.download = `${fileBaseName}_${engine}_${fileDate}.sql`;
+        a.href = URL.createObjectURL(new Blob([currentSQL], { type: "text/sql" }));
+        a.download = `${fileBaseName}_${dialectSelect.value.toUpperCase()}.sql`;
         a.click();
-        URL.revokeObjectURL(url);
     });
 
+    // --- ZIP Download handler with dynamic naming and truncation ---
     btnDownloadZip.addEventListener("click", () => {
         if (typeof JSZip === 'undefined') {
             alert("Error: JSZip library is not loaded.");
             return;
         }
-        const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
+
         const zip = new JSZip();
-        zip.file(`${fileBaseName}_${engine}_${fileDate}.sql`, currentSQL);
-        zip.file(`${fileBaseName}_Audit.txt`, currentAudit);
-        zip.generateAsync({ type: "blob" }).then(function (content) {
-            const url = URL.createObjectURL(content);
+        const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
+
+        // 1. Logic to truncate the original filename if it's too long (e.g., > 20 chars)
+        // This prevents the final ZIP name from breaking OS display limits.
+        const maxNameLength = 20;
+        const displayName = fileBaseName.length > maxNameLength 
+            ? fileBaseName.substring(0, maxNameLength) + "_etc" 
+            : fileBaseName;
+
+        // 2. Add files to the archive using original names for clarity inside the ZIP
+        zip.file(`${fileBaseName}_${engine}.sql`, currentSQL);
+        zip.file(`${fileBaseName}_Audit_Report.txt`, currentAudit);
+
+        // 3. Generate the ZIP with the requested format: Tool_FileName_Timestamp.zip
+        zip.generateAsync({ type: "blob" }).then(blob => {
+            const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `MoldaSQL_${engine}_${fileBaseName}_${fileDate}.zip`;
+            
+            // Format: MoldaSQL_OriginalFile_20240417.zip
+            a.download = `MoldaSQL_${displayName}_${fileDate}.zip`;
+            
             a.click();
             URL.revokeObjectURL(url);
         });
     });
 
-    function escapeHtml(str) {
-        if (!str) return '';
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
-    }
+    // --- Single SQL Download handler (Matching the new naming style) ---
+    btnDownloadSql.addEventListener("click", () => {
+        const engine = dialectSelect ? dialectSelect.value.toUpperCase() : "ANSI";
+        const blob = new Blob([currentSQL], { type: "text/sql" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        
+        // Also apply truncation to the single file download for consistency
+        const maxNameLength = 25;
+        const displayName = fileBaseName.length > maxNameLength 
+            ? fileBaseName.substring(0, maxNameLength) 
+            : fileBaseName;
 
-    function renderSchemaTree(schemaData) {
-        if (!schemaData) return '<div class="alert alert-warning">Warning: No schema data.</div>';
-        let html = '<ul class="list-unstyled mb-0">';
-        for (const [nodeId, table] of Object.entries(schemaData)) {
-            html += `<li class="mb-4 schema-table-item">
-                        <div class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
-                            ${escapeHtml(table.table_name) || 'UNKNOWN_TABLE'}
-                        </div>
-                        <ul class="list-unstyled ps-4" style="font-family: monospace; font-size: 0.9rem;">`;
-            if (table.columns && Array.isArray(table.columns)) {
-                table.columns.forEach(col => {
-                    if (!col.name || col.name.trim() === '') return;
-                    let badges = '';
-                    if (col.is_pk) badges += '<span class="badge bg-warning text-dark ms-2">PK</span>';
-                    if (col.is_fk) badges += `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(col.references_table)}</span>`;
-                    if (col.is_unique) badges += '<span class="badge bg-secondary ms-1">UNIQUE</span>';
-                    const displayType = col.type || 'Unknown';
-                    html += `<li class="mb-1"><strong>${escapeHtml(col.name)}</strong> <span class="text-muted fw-bold">(${escapeHtml(displayType)})</span>${badges}</li>`;
-                });
-            } else {
-                html += `<li class="text-muted fst-italic">No columns defined</li>`;
-            }
-            html += `</ul></li>`;
-        }
-        html += '</ul>';
-        return html;
-    }
-
-    if (schemaSearch) {
-        schemaSearch.addEventListener("input", function(e) {
-            const searchTerm = e.target.value.toLowerCase();
-            const tableItems = document.querySelectorAll(".schema-table-item");
-            tableItems.forEach(item => {
-                item.style.display = item.textContent.toLowerCase().includes(searchTerm) ? "" : "none"; 
-            });
-        });
-    }
+        a.download = `${displayName}_${engine}_${fileDate}.sql`;
+        a.click();
+        URL.revokeObjectURL(url);
+    });
 });
