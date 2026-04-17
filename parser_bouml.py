@@ -273,7 +273,16 @@ def parse_relationships(file_path):
             # D. Track Association Classes
             elif xmi_type == 'uml:AssociationClass':
                 assoc_id = _get_xmi_attr(elem, 'id')
-                if assoc_id: assoc_classes.append(assoc_id)
+                if assoc_id: 
+                    assoc_classes.append(assoc_id)
+                    
+                    # FIX: Capturar o nome da AssociationClass para ser usado como o nome 
+                    # da linha, evitando Falsos Positivos no Validador de Relações Ambíguas!
+                    assoc_name = elem.attrib.get('name', '')
+                    if assoc_id not in association_ends: 
+                        association_ends[assoc_id] = []
+                    association_ends[assoc_id].append({'_meta_name': assoc_name})
+                    
                 elem.clear()
 
             # E. Extract Unsupported Relationships
