@@ -27,8 +27,9 @@
                 <div class="p-4 bg-white border rounded shadow-sm">
                     <h4 class="text-primary">About ClassDiagram2SQL</h4>
                     <p class="mb-0">
-                        ClassDiagram2SQL automates the transition from conceptual UML models to physical databases. 
-                        It parses <strong>XML/XMI diagrams from SAP Signavio or BOUML</strong>, validates relational integrity, and generates executable <strong>SQL scripts</strong>.
+                        ClassDiagram2SQL provides a unified framework for transforming UML models into physical database schemas. 
+                        Developed for a Master's Degree project at ISCTE, it automates the parsing of XML/XMI files from SAP Signavio and BOUML, 
+                        and generates SQL code.
                     </p>
                 </div>
             </div>
@@ -206,11 +207,30 @@
         </div>
     </div>
 
-    <footer class="bg-dark text-white text-center py-3 mt-auto">
-        <div class="container small">
-            <p class="mb-0 text-muted">&copy; 2026 ClassDiagram2SQL. Unified Architecture for UML to SQL Transformation.</p>
+    <footer class="bg-dark text-light text-center py-2 mt-auto border-top border-secondary">
+    <div class="container small">
+        <div class="mb-1">
+            <span class="text-light">Master's Degree Project:</span> 
+            <strong class="text-white">ClassDiagram2SQL</strong> 
+            <span class="mx-1 text-info">|</span>
+            <span class="text-info" style="font-weight: 600;">ISCTE - University Institute of Lisbon</span>
         </div>
-    </footer>
+
+        <div class="text-light">
+            <span style="opacity: 0.85;">Author:</span> 
+            <strong class="text-white" style="font-size: 0.85rem; letter-spacing: 0.5px;">DANIEL FREIRE</strong>
+            <span class="mx-2 text-info">•</span>
+            <a href="mailto:dasfe@iscte-iul.pt" class="text-info text-decoration-none fw-bold">dasfe@iscte-iul.pt</a>
+            
+            <span class="mx-2 text-info">|</span> 
+            
+            <span style="opacity: 0.85;">Advisors:</span> 
+            <span class="text-white fw-bold">Assistant Professor António Trigo</span> 
+            <span class="text-info">&</span> 
+            <span class="text-white fw-bold">Bráulio Alturas</span>
+        </div>
+    </div>
+</footer>
 
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>

@@ -51,3 +51,7 @@
 .nav-pills .nav-link.active {
     color: #ffffff !important; /* Letra totalmente branca na aba ativa (fundo azul) */
 }
+
+footer {
+    background-color: #1a1d20 !important; /* Um cinzento azulado muito escuro */
+}
