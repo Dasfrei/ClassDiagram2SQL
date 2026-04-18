@@ -56,7 +56,7 @@ def convert_xml():
         safe_filename = secure_filename(file.filename)
         unique_filename = f"{uuid.uuid4().hex}_{safe_filename}"
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
-        
+        file.save(filepath)
         try:
             global_warnings = []
             active_parser = parser_factory.get_parser(chosen_tool)
