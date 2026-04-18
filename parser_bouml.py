@@ -303,6 +303,11 @@ def parse_relationships(file_path):
                 elem.clear()
 
     # 5. Reconstruct the Universal Relationships
+    def format_card(lower, upper):
+                if lower == upper: return lower
+                if upper == '*': return '*' if lower == '0' else f"{lower}..*"
+                return f"{lower}..{upper}"
+    
     for assoc_id, ends in association_ends.items():
         meta = next((e for e in ends if '_meta_name' in e), {'_meta_name': ''})
         real_ends = [e for e in ends if '_meta_name' not in e]
@@ -316,10 +321,7 @@ def parse_relationships(file_path):
             if not source_id or not target_id:
                 continue
 
-            def format_card(lower, upper):
-                if lower == upper: return lower
-                if upper == '*': return '*' if lower == '0' else f"{lower}..*"
-                return f"{lower}..{upper}"
+            
 
             relationships.append({
                 "edge_id": assoc_id,

@@ -106,7 +106,13 @@ def validate_model(classes_dict, relationships_list):
     # SQL reserved words — checked against both class names and attribute names.
     # Defined here (before any loop) to avoid a NameError if the loop body
     # is ever restructured or the empty-model guard is moved.
-    reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
+    reserved = {
+    'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE',
+    'FROM', 'WHERE', 'JOIN', 'INDEX', 'VIEW', 'CONSTRAINT', 'TRIGGER', 
+    'INT', 'VARCHAR', 'CHAR', 'DATE', 'TIME', 'TIMESTAMP', 'TEXT', 'BLOB',
+    'AND', 'OR', 'NOT', 'IN', 'EXISTS', 'NULL', 'IS', 'AS', 'WITH',
+    'DATABASE', 'SCHEMA', 'COMMIT', 'ROLLBACK', 'GRANT', 'REVOKE'
+    }
 
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()

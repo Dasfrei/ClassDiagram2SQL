@@ -107,6 +107,7 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
         return SQL_DIALECTS[fallback_dialect]["default"]
         
     raw_lower = str(raw_type).lower().strip()
+    raw_lower = re.sub(r'\s+', ' ', raw_lower)
     
     if dialect_name not in SQL_DIALECTS:
         dialect_name = "ansi"
