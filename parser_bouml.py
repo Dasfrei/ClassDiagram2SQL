@@ -81,9 +81,7 @@ def parse_simple(file_path):
 
                 # Interface Kill Switch
                 if xmi_type == 'uml:Interface' or "INTERFACE" in table_name:
-                    warnings_list.append(Msg.WARN_INTERFACE.format(name=raw_name or table_name))
-                    elem.clear()
-                    continue
+                    raise ValueError(Msg.ERR_INTERFACE.format(name=raw_name or table_name))
 
                 columns = []
                 seen_cols = set()

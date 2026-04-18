@@ -15,12 +15,11 @@ class Msg:
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
     ERR_MISSING_CARD = (
         "Modeling Error: The relationship between '{src}' and '{tgt}' has no multiplicity defined.\n"
-        "-> Solution: Please specify the cardinalities (e.g., '1', '*', '0..1') at both ends of the relationship in your modeling tool."
-    
+        "-> Specify the cardinalities (e.g., '1', '*', '0..1') at both ends."
     )
     ERR_SWAPPED_FIELDS = (
         "Modeling Error: Swapped Role and Cardinality fields detected between '{src}' and '{tgt}'.\n"
-        "-> Solution: Please ensure cardinalities (e.g., '1', '*') are placed in the Cardinality fields and role names are in the Role fields in your modeling tool."
+        "-> Cardinalities (e.g., '1', '*') go in the Cardinality fields; role names go in the Role fields."
     )
     # Updated with Edge ID for better traceability
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
@@ -35,9 +34,8 @@ class Msg:
     
     # Multi-line formatted messages with universal tool language
     ERR_UNSUPPORTED_REL = (
-        "Modeling Error: Unsupported relationship '{rel_type}' found between '{src}' and '{tgt}'.\n"
-        "-> Solution: Use 'Undirected Association' instead.\n"
-        "-> Tip: If you already deleted this, make sure it was removed from the underlying model tree/explorer, not just erased from the visual canvas."
+        "Modeling Error: Unsupported relationship '{rel_type}' between '{src}' and '{tgt}'.\n"
+        "-> Use an Undirected Association instead."
     )
     ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
     ERR_CARD_SYNTAX = "Modeling Error: Invalid cardinality '{card}' between '{src}' and '{tgt}'. Use '1', '*', '0..1', etc."
@@ -46,8 +44,8 @@ class Msg:
     
     # Multi-line formatted message for ambiguous relationships
     ERR_AMBIGUOUS_REL = (
-        "Modeling Error: Multiple lines between '{c1}' and '{c2}' need Role Names to stay unique.\n"
-        "-> Tip: If you meant to delete the extra lines, ensure you removed them from the project's data tree/explorer, not just the visual canvas."
+        "Modeling Error: Multiple lines between '{c1}' and '{c2}' require distinct Role Names.\n"
+        "-> Add a role name to each line, or remove the duplicates."
     )
 
     # ------------------ WARNINGS (Engine Interventions) -----------------------
@@ -58,6 +56,10 @@ class Msg:
     
     # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
     WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
+    ERR_INTERFACE = (
+        "Modeling Error: The class '{name}' is marked as an Interface.\n"
+        "-> Interfaces cannot be converted to database tables. Remove this class from your diagram."
+    )
     WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
     WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
     WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
@@ -79,7 +81,7 @@ class Msg:
     )
     ERR_MULTIPLE_PKS = (
         "Modeling Error: Class '{name}' has {count} pk_ attribute(s) ({cols}).\n"
-        "-> Solution: Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s) in your modeling tool."
+        "-> Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s)."
     )
     ERR_PK_EMPTY_SUFFIX = (
         "Modeling Error: '{col}' in '{name}' is missing a name after pk_.\n→ Rename it to pk_something (e.g. pk_id, pk_nif)."

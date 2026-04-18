@@ -81,10 +81,7 @@ def parse_simple(file_path):
                 # Signavio stores the name of native interfaces in the <title> tag
                 raw_name = _get_child_text(elem, 'title') or "Unnamed Interface"
                 clean_name = raw_name.replace('<', '').replace('>', '') # Remove << >>
-                warnings_list.append(Msg.WARN_INTERFACE.format(name=clean_name))
-                elem.clear()
-                root.clear()
-                continue
+                raise ValueError(Msg.ERR_INTERFACE.format(name=clean_name))
             
             # Check if this node is a ComplexClass
             if _has_type(elem, 'ComplexClass'):
@@ -95,10 +92,7 @@ def parse_simple(file_path):
                 # Fallback Interface Kill Switch 
                 # (Catches normal classes erroneously named "Interface" by the user)
                 if "INTERFACE" in table_name:
-                    warnings_list.append(Msg.WARN_INTERFACE.format(name=raw_name or table_name))
-                    elem.clear()
-                    root.clear()
-                    continue
+                    raise ValueError(Msg.ERR_INTERFACE.format(name=raw_name or table_name))
                 
                 # Ghost Class handling
                 if not table_name:
