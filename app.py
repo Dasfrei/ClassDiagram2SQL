@@ -85,7 +85,11 @@ def convert_xml():
                 'filename': safe_filename,
                 'timestamp': readable_time,
                 'source_tool': tool_display,
-                'version': '1.0'
+                'version': '1.0',
+                'author': 'Daniel Freire',
+                'institution': 'ISCTE University Institute of Lisbon',
+                'supervisors': 'Assistant Professor António Trigo, Associate Professor Bráulio Alturas',
+                'contact': 'dasfe@iscte-iul.pt'
             }
             
             # 4. GENERATE OUTPUTS
