@@ -71,6 +71,12 @@ class Msg:
     )
 
     # PK naming convention errors
+    ERR_COMPOSITE_PK_TARGET = (
+        "Modeling Error: Cannot create relationship from '{table}' to '{ref_table}'.\n"
+        "-> '{ref_table}' has a composite Primary Key ({pks}).\n"
+        "A Foreign Key can only reference a single-column Primary Key.\n"
+        "-> Fix: Remove the extra pk_ attribute from '{ref_table}' and use a single PK."
+    )
     ERR_MULTIPLE_PKS = (
         "Modeling Error: Class '{name}' has {count} pk_ attribute(s) ({cols}).\n"
         "-> Solution: Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s) in your modeling tool."

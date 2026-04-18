@@ -175,15 +175,13 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 ref_table = col['references_table'].upper()
 
                 # Guard: if the referenced table has a composite PK, a single-column
-                # FK cannot reference it validly. Skip generation and warn instead.
+                # FK cannot reference it validly. Raise error to enforce relationship integrity.
                 if ref_table in composite_pk_tables:
-                    warnings_list.append(Msg.WARN_COMPOSITE_PK_TARGET.format(
+                    raise ValueError(Msg.ERR_COMPOSITE_PK_TARGET.format(
                         table=table_name,
-                        col=name,
                         ref_table=ref_table,
                         pks=', '.join(composite_pk_tables[ref_table])
                     ))
-                    fk_skipped = True
                 else:
                     clean_col_name = name.replace("FK_", "") if name.startswith("FK_") else name
                     constraint_name = f"FK_{table_name}_{clean_col_name}"
