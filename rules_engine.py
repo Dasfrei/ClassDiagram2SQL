@@ -282,30 +282,68 @@ def apply_relational_rules(classes_dict, relationships_list):
     
     # --------------------------------------------------------------------------
     # PASS 1: Resolve Inheritance (Generalization) First!
-    # This guarantees every subclass has its final inherited PK and data type 
-    # BEFORE any other tables try to create Foreign Keys pointing to them.
     # --------------------------------------------------------------------------
-    for rel in relationships_list:
-        if rel['type'] == 'Generalization':
-            parent_class = classes_dict.get(rel['target_id'])
-            child_class = classes_dict.get(rel['source_id'])
-            
-            if parent_class and child_class:
-                parent_name = parent_class['table_name'].upper()
-                parent_pk_type = _get_pk_type(parent_class)
+    # Generalizations must be processed parent-before-child. Without ordering,
+    # a child processed before its parent calls _get_pk_type() on a parent whose
+    # PK hasn't been injected yet, falling back to 'integer' regardless of the
+    # parent's actual PK type. This produces int/varchar mismatches in the DB.
+    #
+    # Fix: topological sort of the inheritance edges using Kahn's algorithm.
+    # Works identically for BOUML and Signavio because both produce the same
+    # rel dict structure — only the source/target IDs differ by tool.
+    # --------------------------------------------------------------------------
 
-                # Use the parent's actual PK column name if one exists (set by
-                # validator via pk_ convention). Fall back to the surrogate name
-                # the sql_generator will inject if the parent has no explicit PK.
-                parent_pk_name = next(
+    # Collect only Generalization edges
+    gen_rels = [r for r in relationships_list if r['type'] == 'Generalization']
+
+    # Build in-degree map: how many parents does each child have?
+    # A node with in-degree 0 is a root (no parents among the gen_rels nodes).
+    all_nodes  = set()
+    in_degree  = {}   # child_id → number of unresolved parents
+    children_of = {}  # parent_id → list of child_ids (for propagation)
+
+    for r in gen_rels:
+        child_id  = r['source_id']
+        parent_id = r['target_id']
+        all_nodes.add(child_id)
+        all_nodes.add(parent_id)
+        in_degree[child_id]  = in_degree.get(child_id, 0) + 1
+        in_degree.setdefault(parent_id, 0)  # parents start at 0 if not seen as children
+        children_of.setdefault(parent_id, []).append(child_id)
+
+    # Kahn's algorithm: start with roots (in-degree == 0), process them,
+    # decrement children's in-degree, enqueue newly-resolved nodes.
+    queue   = [n for n in all_nodes if in_degree[n] == 0]
+    ordered_ids = []
+    while queue:
+        node = queue.pop(0)
+        ordered_ids.append(node)
+        for child in children_of.get(node, []):
+            in_degree[child] -= 1
+            if in_degree[child] == 0:
+                queue.append(child)
+
+    # Build a lookup: child_id → list of parent Generalization rels
+    gen_by_child = {}
+    for r in gen_rels:
+        gen_by_child.setdefault(r['source_id'], []).append(r)
+
+    # Process in topological order — parents are always resolved before children
+    for node_id in ordered_ids:
+        for rel in gen_by_child.get(node_id, []):
+            parent_class = classes_dict.get(rel['target_id'])
+            child_class  = classes_dict.get(rel['source_id'])
+
+            if parent_class and child_class:
+                parent_name     = parent_class['table_name'].upper()
+                parent_pk_type  = _get_pk_type(parent_class)
+                parent_pk_name  = next(
                     (c['name'] for c in parent_class['columns'] if c.get('is_pk')),
                     f"{parent_name}_ID"
                 )
-                
-                # Check to prevent duplicate injection
+
                 existing_cols = [c['name'] for c in child_class['columns']]
                 if parent_pk_name not in existing_cols:
-                    # Inject Parent's PK as the Child's PK/FK combination
                     child_class['columns'].insert(0, {
                         "name": parent_pk_name,
                         "type": f"{parent_pk_type} not null",
