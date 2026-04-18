@@ -236,25 +236,46 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     total_columns = 0
     total_fks = 0
     total_uniques = 0
-    type_counts = {'Text/String': 0, 'Integer': 0, 'Other': 0}
     
     # Tally up columns, constraints, and data types
-    for key, data in data_source.items():
-        for col in data.get('columns', []):
+    type_counts = {}
+    
+    class_list = processed_classes.values() if isinstance(processed_classes, dict) else processed_classes
+    
+    total_tables = len(data_source)
+    
+    # 1. INICIALIZAR CONTADORES
+    total_columns = 0
+    total_fks = 0
+    total_uniques = 0
+    type_counts = {}
+    
+    class_list = processed_classes.values() if isinstance(processed_classes, dict) else processed_classes
+    
+    # 2. ITERAR E CONTAR TUDO NUM SÓ LUGAR
+    for cls in class_list:
+        for col in cls.get('columns', []):
             if not col.get('name') or not str(col['name']).strip():
                 continue
+                
+            # --- RECUPERAR AS CONTAGENS DO SUMÁRIO EXECUTIVO ---
             total_columns += 1
             if col.get('is_fk'): total_fks += 1
             if col.get('is_unique'): total_uniques += 1
             
-            # Type profiling
-            col_type = str(col.get('type', '')).upper()
-            if any(t in col_type for t in ['VARCHAR', 'CHAR', 'TEXT', 'STRING']):
-                type_counts['Text/String'] += 1
-            elif any(t in col_type for t in ['INT', 'NUMERIC', 'DECIMAL', 'FLOAT', 'DOUBLE']):
-                type_counts['Integer'] += 1
-            else:
-                type_counts['Other'] += 1
+            # --- DATA CLEANSING & PROFILING ---
+            raw_type = str(col.get('type', 'UNKNOWN')).upper()
+            base_type = raw_type.split('(')[0].strip()
+            base_type = base_type.split(' ')[0].strip()
+            
+            if base_type == 'STRING':
+                base_type = 'VARCHAR'
+            elif base_type == 'INT':
+                base_type = 'INTEGER'
+            
+            if base_type not in type_counts:
+                type_counts[base_type] = 0
+            type_counts[base_type] += 1
 
     avg_cols = round(total_columns / total_tables, 1) if total_tables > 0 else 0
     
@@ -322,15 +343,9 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     report_lines.append(f"- Inheritance Chains Resolved : {inheritance_chains}")
     report_lines.append(f"- Junction Tables (N:M)       : {junction_tables}\n")
     
-    # Section 2: Data Type Profiling
-    report_lines.append("[2. DATA TYPE PROFILING]")
-    report_lines.append(f"- Text/String     : {type_counts['Text/String']} columns")
-    report_lines.append(f"- Integer         : {type_counts['Integer']} columns")
-    if type_counts['Other'] > 0:
-        report_lines.append(f"- Other           : {type_counts['Other']} columns")
+        
     report_lines.append("\n")
-    
-    # Section 3: Validation Warnings
+    # Section 2: Validation Warnings
     report_lines.append("[3. VALIDATION WARNINGS & FALLBACKS]")
     if warnings:
         for w in warnings:
@@ -339,7 +354,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
         report_lines.append("[Clean Audit] The UML diagram complied with all structural rules. No interventions were needed.")
     report_lines.append("\n")
     
-    # Section 4: Data Dictionary
+    # Section 3: Data Dictionary
     report_lines.append("[4. DATA DICTIONARY BLUEPRINT]\n")
     
     for key, data in data_source.items():
