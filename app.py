@@ -1,8 +1,10 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_file
 import os
 import datetime
-import traceback  # Moved to the top for PEP 8 compliance
-from werkzeug.utils import secure_filename  # Security import to prevent Path Traversal
+import io
+import zipfile
+import traceback
+from werkzeug.utils import secure_filename
 
 # Import custom modules
 import parser_factory
@@ -10,13 +12,20 @@ import validator
 import rules_engine
 import sql_generator
 
-
 app = Flask(__name__)
-app.config['UPLOAD_FOLDER'] = 'uploads'
+
+# No Vercel, apenas a pasta /tmp é gravável
+app.config['UPLOAD_FOLDER'] = '/tmp'
 MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
 
-# Ensure the uploads directory exists before accepting files
-os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+def create_zip_in_memory(sql_content, audit_content):
+    """Gera um ficheiro ZIP inteiramente na memória RAM."""
+    memory_file = io.BytesIO()
+    with zipfile.ZipFile(memory_file, 'w') as zf:
+        zf.writestr('database_schema.sql', sql_content)
+        zf.writestr('Audit_Report.txt', audit_content)
+    memory_file.seek(0)
+    return memory_file
 
 @app.route('/')
 def index():
@@ -31,61 +40,49 @@ def convert_xml():
     if file.filename == '':
         return jsonify({'error': 'Empty file name.'}), 400
 
-    # Retrieve the selected tool from the frontend form (defaults to 'signavio')
     chosen_tool = request.form.get('tool', 'signavio')
+    chosen_dialect = request.form.get('dialect', 'ansi')
 
-    # Validate file extension using the dynamic logic in the parser factory
-    
-    file.seek(0, 2)  # seek to end
+    # Validação de tamanho
+    file.seek(0, 2)
     file_size = file.tell()
-    file.seek(0)     # reset
+    file.seek(0)
+    
     if file_size > MAX_FILE_SIZE_BYTES:
-        return jsonify({'error': f'File too large ({file_size // 1024} KB). Maximum allowed size is 2 MB.'}), 413
+        return jsonify({'error': f'File too large ({file_size // 1024} KB). Max is 2 MB.'}), 413
+
     if file and parser_factory.is_valid_extension(file.filename, chosen_tool):
-        
-        # 1. SECURITY: Sanitize the filename to prevent Path Traversal attacks
         safe_filename = secure_filename(file.filename)
+        # Caminho absoluto na pasta temporária
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], safe_filename)
         file.save(filepath)
         
         try:
-            chosen_dialect = request.form.get('dialect', 'ansi')
-            
-            # --- 0. INITIALIZE GLOBAL WARNINGS LIST ---
             global_warnings = []
-            
-            # --- 1. PARSE (Using the Factory) ---
-            # Get the correct parser module for the selected tool
             active_parser = parser_factory.get_parser(chosen_tool)
 
-            # Sniff the file content to prevent Tool Mismatch confusion!
             format_error = parser_factory.sniff_file_format(filepath, chosen_tool)
             if format_error:
                 raise ValueError(format_error)
             
-            # Execute parsing using the dynamically selected module
+            # PARSE
             classes_dict, parse_warns_1 = active_parser.parse_simple(filepath)
             relationships_list, parse_warns_2 = active_parser.parse_relationships(filepath)
             global_warnings.extend(parse_warns_1 + parse_warns_2)
             
-            # 2. STRICT VALIDATION
+            # VALIDATION & RULES
             val_warnings = validator.validate_model(classes_dict, relationships_list)
             global_warnings.extend(val_warnings)
             
-            # 3. RULES ENGINE
             processed_classes, rule_warnings = rules_engine.apply_relational_rules(classes_dict, relationships_list)
             global_warnings.extend(rule_warnings)
             
-            # Formats for timestamps and filenames
+            # METADATA (ISCTE)
             now = datetime.datetime.now().astimezone()
-            readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
-            compact_date = now.strftime("%Y%m%d_%H%M%S")
-            base_filename = os.path.splitext(safe_filename)[0]
-            tool_display = "SAP Signavio (XML)" if chosen_tool == 'signavio' else "BOUML (XMI)"
             metadata = {
                 'filename': safe_filename,
-                'timestamp': readable_time,
-                'source_tool': tool_display,
+                'timestamp': now.strftime("%Y-%m-%d %H:%M:%S %z"),
+                'source_tool': "SAP Signavio (XML)" if chosen_tool == 'signavio' else "BOUML (XMI)",
                 'version': '1.0',
                 'author': 'Daniel Freire',
                 'institution': 'ISCTE University Institute of Lisbon',
@@ -93,16 +90,15 @@ def convert_xml():
                 'contact': 'dasfe@iscte-iul.pt'
             }
             
-            # 4. GENERATE OUTPUTS
+            # GENERATE SQL
             sql_code, sql_warnings, schema_data = sql_generator.generate_sql(
-            processed_classes, 
-            metadata=metadata, 
-            dialect=chosen_dialect
+                processed_classes, 
+                metadata=metadata, 
+                dialect=chosen_dialect
             )
-
             global_warnings.extend(sql_warnings)
             
-            # PASS THE WARNINGS: Send the global_warnings to the audit text generator
+            # GENERATE AUDIT
             audit_text = sql_generator.generate_audit_report(
                 processed_classes, 
                 metadata, 
@@ -114,27 +110,38 @@ def convert_xml():
             return jsonify({
                 'sql': sql_code,
                 'audit': audit_text,
-                'base_name': base_filename,
-                'compact_date': compact_date,
-                'schema_data': schema_data,
-                'warnings': global_warnings # The Frontend receives all aggregated messages!
+                'base_name': os.path.splitext(safe_filename)[0],
+                'compact_date': now.strftime("%Y%m%d_%H%M%S"),
+                'warnings': global_warnings
             })
+
         except ValueError as ve:
             return jsonify({'error': str(ve)}), 400
-            
         except Exception as e:
-            traceback.print_exc() # Prints the exact line of the crash in your terminal
+            traceback.print_exc()
             return jsonify({'error': f"Internal server error: {str(e)}"}), 500
-            
         finally:
-            # 2. CLEANUP: The file is deleted regardless of success or failure!
-            # This replaces the need to scatter os.remove() throughout the try/except blocks.
             if os.path.exists(filepath):
                 os.remove(filepath)
             
-    # Updated error message to be generic and adapt to the tool being used
-    return jsonify({'error': 'Invalid format or unsupported file extension for the selected tool.'}), 400
+    return jsonify({'error': 'Invalid format for the selected tool.'}), 400
+
+@app.route('/download', methods=['POST'])
+def download_zip():
+    """Recebe o conteúdo gerado e devolve um ZIP sem tocar no disco."""
+    data = request.json # O frontend deve enviar um JSON com 'sql' e 'audit'
+    sql_content = data.get('sql', '-- No SQL generated')
+    audit_content = data.get('audit', 'No Audit report generated')
+    filename = data.get('filename', 'ClassDiagram2SQL_Result')
+
+    zip_stream = create_zip_in_memory(sql_content, audit_content)
+    
+    return send_file(
+        zip_stream,
+        mimetype='application/zip',
+        as_attachment=True,
+        download_name=f"{filename}.zip"
+    )
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
-
