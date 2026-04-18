@@ -130,7 +130,7 @@ def convert_xml():
 @app.route('/download', methods=['POST'])
 def download_zip():
     """Recebe o conteúdo gerado e devolve um ZIP sem tocar no disco."""
-    data = request.json # O frontend deve enviar um JSON com 'sql' e 'audit'
+    data = request.get_json(silent=True) or {}
     sql_content = data.get('sql', '-- No SQL generated')
     audit_content = data.get('audit', 'No Audit report generated')
     filename = data.get('filename', 'ClassDiagram2SQL_Result')
