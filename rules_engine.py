@@ -142,7 +142,8 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
 def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id, warnings_list):
     """
     Transforms a standard class into an Associative Entity (UML Association Class).
-    Injects foreign keys from the connected classes into it as composite primary keys.
+    Injects foreign keys from the connected classes into it.
+    If the class has no PK, the FKs become a composite PK. If it does, they remain standard FKs.
     """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
@@ -158,13 +159,17 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID", warnings_list)
     fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID", warnings_list)
     
+    # --- THE FIX IS HERE ---
+    # Checks if the association class already has a user-defined PK
+    has_user_pk = any(col.get('is_pk') for col in assoc_class['columns'])
+    
     assoc_class['columns'].append({
         "name": fk_name_1,
         "type": f"{s_pk_type} not null",
         "is_fk": True,
         "references_table": source_class['table_name'],
         "references_pk": f"{s_name}_ID",
-        "is_pk": True
+        "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
     })
     
     assoc_class['columns'].append({
@@ -173,11 +178,11 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "is_fk": True,
         "references_table": target_class['table_name'],
         "references_pk": f"{t_name}_ID",
-        "is_pk": True
+        "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
     })
     
-    # STRICT ASSOCIATION CLASS: Completely delete the generated surrogate ID 
-    # since this table must exist purely as an N:M junction with attributes.
+    # STRICT ASSOCIATION CLASS: Deletes the auto-generated ID (surrogate injection)
+    # ONLY if the user hasn't defined a natural PK.
     assoc_class['columns'] = [
         col for col in assoc_class['columns'] 
         if col['name'] != f"{assoc_class['table_name'].upper()}_ID"
