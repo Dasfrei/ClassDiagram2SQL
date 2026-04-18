@@ -27,10 +27,10 @@ class Msg:
 
     ERR_CONFLICTING_PK = (
     "Modeling Error: Class '{name}' has a conflicting Primary Key between \n"
-    "(1)Inherited: {inherited} (from parent class) and \n"
-    "-> (2)) pk_ attribute: {user_col}\n"
+    "(1) Inherited: {inherited} (from parent class) and \n"
+    "(2) pk_ attribute: {user_col}\n"
     "This blocks all Foreign Keys pointing to '{name}'.\n"
-    "-> Suggestion: Remove 'pk_{user_col_lower}' from '{name}' and let it inherit the PK from its parent."
+    "Suggestion: Remove 'pk_{user_col_lower}' from '{name}' and let it inherit the PK from its parent."
     )
     
     # Multi-line formatted messages with universal tool language
