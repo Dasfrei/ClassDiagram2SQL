@@ -58,11 +58,8 @@ class Msg:
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
     WARN_COMPOSITE_PK_TARGET = (
-        "[FK Skipped] Cannot create foreign key from '{table}.{col}' to '{ref_table}': "
-        "'{ref_table}' has a composite Primary Key ({pks}). "
-        "A Foreign Key must reference a complete unique key — not a partial composite. "
-        "-> Solution: Use a single-column PK in '{ref_table}' (remove the extra pk_ attribute), "
-        "or add a UNIQUE constraint on a single column instead."
+        "[FK Skipped] '{table}.{col}' → '{ref_table}': skipped because '{ref_table}' has a composite PK ({pks}). "
+        "A FK can only reference a single-column key.\n→ Fix: Remove the extra pk_ attribute from '{ref_table}'."
     )
 
     # PK naming convention errors
@@ -71,8 +68,7 @@ class Msg:
         "-> Solution: Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s) in your modeling tool."
     )
     ERR_PK_EMPTY_SUFFIX = (
-        "Modeling Error: Attribute '{col}' in class '{name}' uses the pk_ convention but has no column name after the prefix.\n"
-        "-> Solution: Rename it to 'pk_<column_name>' (e.g. 'pk_id', 'pk_numero') in your modeling tool."
+        "Modeling Error: '{col}' in '{name}' is missing a name after pk_.\n→ Rename it to pk_something (e.g. pk_id, pk_nif)."
     )
     
     # ------------------ INFO MESSAGES -----------------------
