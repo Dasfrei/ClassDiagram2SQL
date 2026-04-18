@@ -173,7 +173,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             `SQL was generated but <strong>${actionItems.length} relationship(s)</strong> could not be enforced due to composite Primary Keys. Check the <strong>Action Required</strong> section in the Audit Log.`);
                     } else {
                         showStatus("success", "SQL Generated Successfully ✅",
-                            `The engine made <strong>${engineItems.length}</strong> automatic adjustment(s). The SQL is complete and correct. Check the <strong>Audit Log</strong> for details.`);
+                            `The engine made <strong>${engineItems.length}</strong> automatic adjustment(s). Check the <strong>Audit Log</strong> for details.`);
                     }
                 } else {
                     auditOutput.innerHTML = `

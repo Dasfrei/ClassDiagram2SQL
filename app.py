@@ -86,7 +86,7 @@ def convert_xml():
                 'version': '1.0',
                 'author': 'Daniel Freire',
                 'institution': 'ISCTE University Institute of Lisbon',
-                'supervisors': 'Assistant Professor António Trigo, Associate Professor Bráulio Alturas',
+                'supervisors': ['António Trigo', 'Bráulio Alturas'],
                 'contact': 'dasfe@iscte-iul.pt'
             }
             
