@@ -291,8 +291,6 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     # Tally up columns, constraints, and data types
     type_counts = {}
     
-    class_list = processed_classes.values() if isinstance(processed_classes, dict) else processed_classes
-    
     total_tables = len(data_source)
     
     # 1. INICIALIZAR CONTADORES
@@ -300,8 +298,6 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     total_fks = 0
     total_uniques = 0
     type_counts = {}
-    
-    class_list = processed_classes.values() if isinstance(processed_classes, dict) else processed_classes
     
     # 2. ITERAR E CONTAR TUDO NUM SÓ LUGAR
     for cls in class_list:

@@ -11,6 +11,7 @@ import parser_factory
 import validator
 import rules_engine
 import sql_generator
+import uuid
 
 app = Flask(__name__)
 
@@ -53,9 +54,8 @@ def convert_xml():
 
     if file and parser_factory.is_valid_extension(file.filename, chosen_tool):
         safe_filename = secure_filename(file.filename)
-        # Caminho absoluto na pasta temporária
-        filepath = os.path.join(app.config['UPLOAD_FOLDER'], safe_filename)
-        file.save(filepath)
+        unique_filename = f"{uuid.uuid4().hex}_{safe_filename}"
+        filepath = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
         
         try:
             global_warnings = []
