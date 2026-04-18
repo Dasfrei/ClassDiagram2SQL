@@ -12,6 +12,7 @@ import sql_generator
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'uploads'
+MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
 
 # Ensure the uploads directory exists before accepting files
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -33,6 +34,12 @@ def convert_xml():
     chosen_tool = request.form.get('tool', 'signavio')
 
     # Validate file extension using the dynamic logic in the parser factory
+    
+    file.seek(0, 2)  # seek to end
+    file_size = file.tell()
+    file.seek(0)     # reset
+    if file_size > MAX_FILE_SIZE_BYTES:
+        return jsonify({'error': f'File too large ({file_size // 1024} KB). Maximum allowed size is 2 MB.'}), 413
     if file and parser_factory.is_valid_extension(file.filename, chosen_tool):
         
         # 1. SECURITY: Sanitize the filename to prevent Path Traversal attacks
@@ -73,18 +80,31 @@ def convert_xml():
             readable_time = now.strftime("%Y-%m-%d %H:%M:%S %z")
             compact_date = now.strftime("%Y%m%d_%H%M%S")
             base_filename = os.path.splitext(safe_filename)[0]
-            
+            tool_display = "SAP Signavio (XML)" if chosen_tool == 'signavio' else "BOUML (XMI)"
             metadata = {
-                "filename": file.filename,
-                "timestamp": readable_time,
-                "warnings": global_warnings # The SQL Generator now receives everything for the Audit Report
+                'filename': safe_filename,
+                'timestamp': readable_time,
+                'source_tool': tool_display,
+                'version': '1.0'
             }
             
             # 4. GENERATE OUTPUTS
-            sql_code, sql_warnings, schema_data = sql_generator.generate_sql(processed_classes, metadata, dialect=chosen_dialect)
+            sql_code, sql_warnings, schema_data = sql_generator.generate_sql(
+            processed_classes, 
+            metadata=metadata, 
+            dialect=chosen_dialect
+            )
+
             global_warnings.extend(sql_warnings)
             
-            audit_text = sql_generator.generate_audit_report(processed_classes, metadata, dialect=chosen_dialect, schema_data=schema_data)
+            # PASS THE WARNINGS: Send the global_warnings to the audit text generator
+            audit_text = sql_generator.generate_audit_report(
+                processed_classes, 
+                metadata, 
+                dialect=chosen_dialect, 
+                schema_data=schema_data, 
+                warnings_list=global_warnings 
+            )
             
             return jsonify({
                 'sql': sql_code,

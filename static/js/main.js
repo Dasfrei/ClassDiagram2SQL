@@ -65,6 +65,13 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
+        const MAX_SIZE = 2 * 1024 * 1024; // 2 MB
+        if (fileInput.files[0].size > MAX_SIZE) {
+        showStatus("error", "File Too Large",
+            `The selected file is ${(fileInput.files[0].size / 1024).toFixed(0)} KB. Maximum allowed size is 2 MB.`);
+        return;
+        }
+
         const formData = new FormData(uploadForm);
         const btnConvert = document.getElementById("btnConvert");
         btnConvert.innerText = "Processing...";
