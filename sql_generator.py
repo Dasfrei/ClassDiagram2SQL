@@ -80,16 +80,12 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         if has_inherited and has_user_defined:
             inherited_cols = [c['name'].upper() for c in pk_col_objs if c.get('is_fk')]
             user_cols      = [c['name'].upper() for c in pk_col_objs if not c.get('is_fk')]
-            raise ValueError(
-                f"Modeling Error: Class '{table_name}' has a conflicting Primary Key structure.\n"
-                f"  Inherited PK (from parent class): {', '.join(inherited_cols)}\n"
-                f"  User-defined pk_ attribute:       {', '.join(user_cols)}\n"
-                f"This creates a composite PK that prevents all Foreign Keys pointing to '{table_name}' from being generated.\n"
-                f"-> Solution A (recommended): Remove the 'pk_{user_cols[0].lower()}' attribute from '{table_name}' "
-                f"and let it inherit its Primary Key from the parent class.\n"
-                f"-> Solution B: Remove the Generalization relationship and keep only 'pk_{user_cols[0].lower()}' "
-                f"as a standalone primary key (no inheritance)."
-            )
+            raise ValueError(Msg.ERR_CONFLICTING_PK.format(
+                name=table_name,
+                inherited=', '.join(inherited_cols),
+                user_col=user_cols[0],
+                user_col_lower=user_cols[0].lower()
+            ))
 
     # 3. GENERATE TABLES AND COLUMNS
     # schema_data is built in parallel and reflects the actual state after all
