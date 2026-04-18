@@ -112,6 +112,7 @@ def convert_xml():
                 'audit': audit_text,
                 'base_name': os.path.splitext(safe_filename)[0],
                 'compact_date': now.strftime("%Y%m%d_%H%M%S"),
+                'schema_data': schema_data,
                 'warnings': global_warnings
             })
 

@@ -58,6 +58,39 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
             # No PK yet — surrogate will be injected below; register the expected name
             pk_map[table_name] = f"{table_name}_ID"
 
+    # --------------------------------------------------------------------------
+    # HYBRID COMPOSITE PK VALIDATION
+    # Detects classes that have BOTH an inherited PK (is_pk + is_fk, from a
+    # parent via Generalization) AND a user-defined pk_ attribute (is_pk only).
+    # This unintended combination creates a composite PK that silently breaks
+    # every Foreign Key pointing to that class. We raise an explicit error so
+    # the student knows exactly what to fix, rather than generating incomplete SQL.
+    #
+    # Valid composite PKs (junction tables) have ALL pk cols as is_fk=True.
+    # Problematic ones have a mix: at least one inherited (is_fk=True) and at
+    # least one user-defined (is_fk=False).
+    # --------------------------------------------------------------------------
+    for node_id, data in processed_classes.items():
+        table_name = data['table_name'].upper().strip()
+        pk_col_objs = [c for c in data['columns'] if c.get('is_pk')]
+        if len(pk_col_objs) < 2:
+            continue
+        has_inherited = any(c.get('is_fk') for c in pk_col_objs)
+        has_user_defined = any(not c.get('is_fk') for c in pk_col_objs)
+        if has_inherited and has_user_defined:
+            inherited_cols = [c['name'].upper() for c in pk_col_objs if c.get('is_fk')]
+            user_cols      = [c['name'].upper() for c in pk_col_objs if not c.get('is_fk')]
+            raise ValueError(
+                f"Modeling Error: Class '{table_name}' has a conflicting Primary Key structure.\n"
+                f"  Inherited PK (from parent class): {', '.join(inherited_cols)}\n"
+                f"  User-defined pk_ attribute:       {', '.join(user_cols)}\n"
+                f"This creates a composite PK that prevents all Foreign Keys pointing to '{table_name}' from being generated.\n"
+                f"-> Solution A (recommended): Remove the 'pk_{user_cols[0].lower()}' attribute from '{table_name}' "
+                f"and let it inherit its Primary Key from the parent class.\n"
+                f"-> Solution B: Remove the Generalization relationship and keep only 'pk_{user_cols[0].lower()}' "
+                f"as a standalone primary key (no inheritance)."
+            )
+
     # 3. GENERATE TABLES AND COLUMNS
     # schema_data is built in parallel and reflects the actual state after all
     # sql_generator decisions: surrogates injected, skipped FKs removed, types resolved.
@@ -93,7 +126,8 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
             columns.insert(0, {
                 "name": standard_pk,
                 "type": "integer not null",
-                "is_pk": True
+                "is_pk": True,
+                "is_surrogate": True   # marks this as auto-generated; triggers auto-increment emit
             })
 
         for col in columns:
@@ -123,7 +157,19 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 # PKs are always NOT NULL, other fields default to NULL
                 nullability = "not null" if col.get('is_pk') else "null"
 
-            col_defs.append(f"   {name.ljust(35)} {sql_type.ljust(15)} {nullability}{unique_attr}")
+            # Surrogate PKs get an auto-increment suffix so the database
+            # generates their values automatically — without this, every INSERT
+            # must supply the PK value manually, which defeats the purpose.
+            if col.get('is_surrogate'):
+                if dialect == "mysql":
+                    auto_suffix = " auto_increment"
+                else:
+                    # ANSI SQL:2003 / PostgreSQL 10+
+                    auto_suffix = " generated always as identity"
+            else:
+                auto_suffix = ""
+
+            col_defs.append(f"   {name.ljust(35)} {sql_type.ljust(15)} {nullability}{unique_attr}{auto_suffix}")
 
             if col.get('is_pk'):
                 pk_cols.append(name)
