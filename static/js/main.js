@@ -91,63 +91,90 @@ document.addEventListener("DOMContentLoaded", function () {
                     auditCountBadge.innerText = data.warnings.length;
                     auditCountBadge.classList.remove("d-none");
 
-                    let warningsHtml = `<div class='mb-3 p-3 bg-light border-start border-4 border-warning rounded'>
-                        <h6 class='fw-bold mb-1'>Audit Summary</h6>
-                        <p class='text-muted small mb-0'>The engine auto-corrected ${data.warnings.length} structural issues. Ordered by severity.</p>
-                    </div><ul class='list-group shadow-sm mb-4'>`;
-                    
-                    // 1. Create an array to hold parsed and scored warnings
+                    // 1. Parse all warnings and assign colours + severity
+                    // Option C: colours encode NATURE, not severity.
+                    //   Red    → FK Skipped only (genuine model problem, SQL incomplete)
+                    //   Orange → Structural adaptations (Recursive FK, Name Shortened)
+                    //   Green  → Engine handled it correctly (Added, Renamed, Replaced, Merge)
+                    //   Grey   → Informational (Empty Class, etc.)
                     let parsedWarnings = [];
-
                     data.warnings.forEach(w => {
-                        const match = w.match(/^\[(.*?)\]\s*(.*)$/);
-                        let tag = "Info", msg = w, badgeClass = "bg-secondary", severity = 99; 
-
+                        const match = w.match(/^\[(.*?)\]\s*([\s\S]*)$/);
+                        let tag = "Info", msg = w, badgeClass = "bg-secondary", severity = 99;
                         if (match) {
-                            tag = match[1]; 
+                            tag = match[1];
                             msg = match[2];
-                            
-                            // 2. Assign Semantic Colors and Severity Weights
                             if (tag.includes("FK Skipped")) {
-                                badgeClass = "bg-danger"; // Red
-                                severity = 1;             // Highest Priority
-                            }
-                            else if (tag.includes("Renamed") || tag.includes("Shortened") || tag.includes("Recursive") || tag.includes("Collision")) {
-                                badgeClass = "bg-warning text-dark"; // Yellow
-                                severity = 2;                        // High Priority
-                            }
-                            else if (tag.includes("Added") || tag.includes("Merge")) {
-                                badgeClass = "bg-info text-dark"; // Cyan 
-                                severity = 3;                     // Medium Priority
-                            }
-                            else {
-                                // Empty Class, Type Replaced, etc.
-                                badgeClass = "bg-secondary"; // Gray
-                                severity = 4;                // Lowest Priority
+                                badgeClass = "bg-danger";             // Red   — action required
+                                severity = 1;
+                            } else if (tag.includes("Recursive") || tag.includes("Shortened")) {
+                                badgeClass = "bg-warning text-dark";  // Orange — structural adaptation
+                                severity = 2;
+                            } else if (tag.includes("Added") || tag.includes("Renamed") ||
+                                       tag.includes("Replaced") || tag.includes("Merge") ||
+                                       tag.includes("Collision")) {
+                                badgeClass = "bg-success";            // Green  — engine handled it
+                                severity = 3;
+                            } else {
+                                badgeClass = "bg-secondary";          // Grey   — informational
+                                severity = 4;
                             }
                         }
                         parsedWarnings.push({ tag, msg, badgeClass, severity });
                     });
 
-                    // 3. Sort the array: First by Severity, then Alphabetically by Tag to group them perfectly
-                    parsedWarnings.sort((a, b) => {
-                        if (a.severity !== b.severity) {
-                            return a.severity - b.severity; // Ascending order (1 comes first)
-                        }
-                        return a.tag.localeCompare(b.tag);  // Alphabetical grouping for identical severities
-                    });
+                    // 2. Sort: severity first, then alphabetically by tag to group identical tags
+                    parsedWarnings.sort((a, b) =>
+                        a.severity !== b.severity
+                            ? a.severity - b.severity
+                            : a.tag.localeCompare(b.tag)
+                    );
 
-                    // 4. Generate the HTML from the sorted list
-                    parsedWarnings.forEach(item => {
+                    // 3. Helper to render a single warning row
+                    function renderWarningItem(item) {
+                        return `<li class="list-group-item d-flex justify-content-start align-items-start p-3">
+                            <span class="badge ${item.badgeClass} me-3 mt-1 flex-shrink-0" style="min-width: 120px;">${escapeHtml(item.tag)}</span>
+                            <div class="text-dark text-break fw-medium" style="font-size: 0.88rem;">${escapeHtml(item.msg)}</div>
+                        </li>`;
+                    }
+
+                    // 4. Option B: split into two sections
+                    //    Section 1 — "Action Required": FK Skipped items (SQL is incomplete for these)
+                    //    Section 2 — "Engine Notes":    everything else (SQL is correct and complete)
+                    const actionItems  = parsedWarnings.filter(w => w.severity === 1);
+                    const engineItems  = parsedWarnings.filter(w => w.severity !== 1);
+                    const hasProblems  = actionItems.length > 0;
+
+                    let warningsHtml = "";
+
+                    if (hasProblems) {
                         warningsHtml += `
-                            <li class="list-group-item d-flex justify-content-start align-items-start p-3">
-                                <span class="badge ${item.badgeClass} me-3 mt-1 flex-shrink-0" style="min-width: 120px;">${escapeHtml(item.tag)}</span>
-                                <div class="text-dark text-break fw-medium" style="font-size: 0.88rem;">${escapeHtml(item.msg)}</div>
-                            </li>`;
-                    });
+                        <div class="mb-3 p-3 border-start border-4 border-danger rounded" style="background:rgba(220,53,69,.07)">
+                            <h6 class="fw-bold mb-1 text-danger">Action Required (${actionItems.length})</h6>
+                            <p class="small mb-0 text-danger-emphasis">These relationships exist in your diagram but could not be enforced in the SQL. Fix these in your modeling tool and regenerate.</p>
+                        </div>
+                        <ul class="list-group shadow-sm mb-4">${actionItems.map(renderWarningItem).join("")}</ul>`;
+                    }
 
-                    auditOutput.innerHTML = warningsHtml + "</ul>";
-                    showStatus("warning", "Audit Complete ⚠️", `Success with <strong>${data.warnings.length}</strong> automated corrections. Check the <strong>Audit Log</strong>.`);
+                    if (engineItems.length > 0) {
+                        warningsHtml += `
+                        <div class="mb-3 p-3 border-start border-4 border-success rounded" style="background:rgba(25,135,84,.07)">
+                            <h6 class="fw-bold mb-1 text-success">Engine Notes (${engineItems.length})</h6>
+                            <p class="small mb-0 text-success-emphasis">These are automatic adjustments made during generation. The SQL is correct and complete for all items below.</p>
+                        </div>
+                        <ul class="list-group shadow-sm mb-4">${engineItems.map(renderWarningItem).join("")}</ul>`;
+                    }
+
+                    auditOutput.innerHTML = warningsHtml;
+
+                    // 5. Status banner: green when SQL is complete, warning only if FKs were skipped
+                    if (hasProblems) {
+                        showStatus("warning", "SQL Generated — Model Has Issues ⚠️",
+                            `SQL was generated but <strong>${actionItems.length} relationship(s)</strong> could not be enforced due to composite Primary Keys. Check the <strong>Action Required</strong> section in the Audit Log.`);
+                    } else {
+                        showStatus("success", "SQL Generated Successfully ✅",
+                            `The engine made <strong>${engineItems.length}</strong> automatic adjustment(s). The SQL is complete and correct. Check the <strong>Audit Log</strong> for details.`);
+                    }
                 } else {
                     auditOutput.innerHTML = `
                         <div class="text-center p-5 mt-4">
