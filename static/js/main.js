@@ -160,7 +160,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         warningsHtml += `
                         <div class="mb-3 p-3 border-start border-4 border-success rounded" style="background:rgba(25,135,84,.07)">
                             <h6 class="fw-bold mb-1 text-success">Engine Notes (${engineItems.length})</h6>
-                            <p class="small mb-0 text-success-emphasis">These are automatic adjustments made during generation. The SQL is correct and complete for all items below.</p>
+                            <p class="small mb-0 text-success-emphasis">These are automatic adjustments made during generation. The SQL adjustments were executed for the items below.</p>
                         </div>
                         <ul class="list-group shadow-sm mb-4">${engineItems.map(renderWarningItem).join("")}</ul>`;
                     }
