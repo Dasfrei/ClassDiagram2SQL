@@ -186,6 +186,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // --- Auxiliary Functions ---
     function showStatus(type, title, msg) {
+        msg = String(msg).replace(/\n/g, '<br>'); 
         statusArea.className = `alert shadow-sm alert-${type === "error" ? "danger" : (type === "warning" ? "warning" : "success")}`;
         statusTitle.innerText = title;
         statusMessage.innerHTML = msg;
