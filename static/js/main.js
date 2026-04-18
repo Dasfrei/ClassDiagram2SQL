@@ -201,9 +201,35 @@ document.addEventListener("DOMContentLoaded", function () {
                 btnDownloadZip.classList.remove("d-none");
 
             } else {
+                // Clear previous outputs to avoid confusion
+                currentSQL = "";
+                currentAudit = "";
+                sqlOutput.textContent = "";
+                treeOutput.innerHTML = "";
+                auditOutput.innerHTML = "";
+                auditCountBadge.classList.add("d-none");
+                
+                // Hide action buttons since there's no valid SQL
+                searchContainer.classList.add("d-none");
+                btnCopy.classList.add("d-none");
+                btnDownloadSql.classList.add("d-none");
+                btnDownloadZip.classList.add("d-none");
+                
                 showStatus("error", "Error", data.error);
             }
         } catch (err) {
+            // Also clear outputs on system errors (network failures, etc.)
+            currentSQL = "";
+            currentAudit = "";
+            sqlOutput.textContent = "";
+            treeOutput.innerHTML = "";
+            auditOutput.innerHTML = "";
+            auditCountBadge.classList.add("d-none");
+            searchContainer.classList.add("d-none");
+            btnCopy.classList.add("d-none");
+            btnDownloadSql.classList.add("d-none");
+            btnDownloadZip.classList.add("d-none");
+            
             showStatus("error", "System Error", err.message);
         } finally {
             btnConvert.innerText = "Generate SQL";
