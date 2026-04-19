@@ -15,6 +15,17 @@ def _get_pk_type(class_data):
             return clean_type
     return "integer"
 
+def _is_many(card):
+    """
+    Returns True if a cardinality string represents the 'many' side of a relationship.
+    Handles all common UML notations: *, n, m, 0..*, 1..*, 0..n, 1..m, etc.
+    This replaces bare `== '*'` comparisons so that n, m, and ranged-many forms
+    (e.g. '0..*') correctly trigger junction-table creation instead of being
+    silently dropped.
+    """
+    c = card.strip().lower()
+    return c in ('*', 'n', 'm') or c.endswith('..*') or c.endswith('..n') or c.endswith('..m')
+
 def _get_safe_column_name(target_class, base_name, warnings_list):
     """
     Anti-collision logic: Ensures the column name does not already exist in the table.
@@ -61,13 +72,20 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     
     null_status = "null" if is_nullable else "not null"
     pk_type = _get_pk_type(referenced_class)
+    # Resolve the actual PK column name rather than assuming TABLE_ID pattern.
+    # sql_generator uses pk_map for the ALTER TABLE statement (so SQL is always
+    # correct), but this field appears in the Audit Report Data Dictionary.
+    actual_pk_name = next(
+        (c['name'] for c in referenced_class['columns'] if c.get('is_pk')),
+        f"{ref_name}_ID"
+    )
     
     new_fk_column = {
         "name": fk_name,
         "type": f"{pk_type} {null_status}", 
         "is_fk": True,
         "references_table": referenced_class['table_name'],
-        "references_pk": f"{ref_name}_ID",
+        "references_pk": actual_pk_name,
         "is_unique": is_unique,
         "is_pk": is_pk,
         "on_delete": on_delete
@@ -113,7 +131,25 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         fk_name_2 = f"FK_{t_name}_ID"
 
     new_table_id = f"junction_{table_name}"
+
+    # Guard: if a user-defined class (or another junction table created earlier in
+    # the same pass) already uses this name, append a numeric suffix until unique.
+    # We derive existing names from classes_dict at the moment of insertion so
+    # that junction tables added during Pass 2 are also included in the check.
+    existing_names = {v['table_name'].upper() for v in classes_dict.values()}
+    base_table_name = table_name
+    counter = 2
+    while table_name.upper() in existing_names:
+        table_name = f"{base_table_name}_{counter}"
+        counter += 1
+    new_table_id = f"junction_{table_name}"
     
+    # Resolve the actual PK column name from each table rather than assuming
+    # the hardcoded TABLE_ID pattern — e.g. a PK named 'CODE' must be referenced
+    # as 'CODE', not 'SOURCE_TABLE_ID', or the audit report will be misleading.
+    s_pk_name = next((c['name'] for c in source_class['columns'] if c.get('is_pk')), f"{s_name}_ID")
+    t_pk_name = next((c['name'] for c in target_class['columns'] if c.get('is_pk')), f"{t_name}_ID")
+
     classes_dict[new_table_id] = {
         "table_name": table_name,
         "columns": [
@@ -122,16 +158,18 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
                 "type": f"{s_pk_type} not null",
                 "is_fk": True,
                 "references_table": source_class['table_name'],
-                "references_pk": f"{s_name}_ID",
-                "is_pk": True
+                "references_pk": s_pk_name,
+                "is_pk": True,
+                "on_delete": "restrict"
             },
             {
                 "name": fk_name_2,
                 "type": f"{t_pk_type} not null",
                 "is_fk": True,
                 "references_table": target_class['table_name'],
-                "references_pk": f"{t_name}_ID",
-                "is_pk": True
+                "references_pk": t_pk_name,
+                "is_pk": True,
+                "on_delete": "restrict"
             }
         ]
     }
@@ -155,6 +193,9 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
+    # Resolve real PK names for accurate audit report references_pk fields.
+    s_pk_name = next((c['name'] for c in source_class['columns'] if c.get('is_pk')), f"{s_name}_ID")
+    t_pk_name = next((c['name'] for c in target_class['columns'] if c.get('is_pk')), f"{t_name}_ID")
     
     fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID", warnings_list)
     fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID", warnings_list)
@@ -168,7 +209,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "type": f"{s_pk_type} not null",
         "is_fk": True,
         "references_table": source_class['table_name'],
-        "references_pk": f"{s_name}_ID",
+        "references_pk": s_pk_name,
         "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
     })
     
@@ -177,7 +218,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "type": f"{t_pk_type} not null",
         "is_fk": True,
         "references_table": target_class['table_name'],
-        "references_pk": f"{t_name}_ID",
+        "references_pk": t_pk_name,
         "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
     })
     
@@ -349,10 +390,29 @@ def apply_relational_rules(classes_dict, relationships_list):
 
                 existing_cols = [c['name'] for c in child_class['columns']]
                 if parent_pk_name not in existing_cols:
+                    # First (or only) parent: inject the PK column as PK+FK.
+                    # This becomes the child's primary key and FK spine.
                     child_class['columns'].insert(0, {
                         "name": parent_pk_name,
                         "type": f"{parent_pk_type} not null",
                         "is_pk": True,
+                        "is_fk": True,
+                        "references_table": parent_class['table_name'],
+                        "references_pk": parent_pk_name
+                    })
+                else:
+                    # Subsequent parent in multiple inheritance: the child already has
+                    # a PK (from the first parent). We cannot inject a second PK column
+                    # (that would create a hybrid composite PK). Instead, inject a
+                    # plain FK column so that referential integrity to this parent is
+                    # preserved in the generated SQL.
+                    fk_col_name = _get_safe_column_name(
+                        child_class, f"FK_{parent_name}_ID", warnings_list
+                    )
+                    child_class['columns'].append({
+                        "name": fk_col_name,
+                        "type": f"{parent_pk_type} not null",
+                        "is_pk": False,
                         "is_fk": True,
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
@@ -405,7 +465,9 @@ def apply_relational_rules(classes_dict, relationships_list):
             transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
             
         # Standard Many-to-Many (N:M)
-        elif c_start == '*' and c_end == '*':
+        # _is_many() handles *, n, m, 0..*, 1..*, 0..n, etc. so that non-asterisk
+        # many-side notations are not silently dropped.
+        elif _is_many(c_start) and _is_many(c_end):
             r_start = rel.get('role_start', '')
             r_end = rel.get('role_end', '')
             create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
