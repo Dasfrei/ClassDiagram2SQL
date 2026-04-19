@@ -454,7 +454,7 @@ def validate_model(classes_dict, relationships_list):
             if card_start or card_end:
                 raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))
 
-        elif rel_type in sql_supported:
+        elif rel_type in sql_supported and rel_type != 'Annotation Edge':
             card_start = rel.get('cardinality_start', '').strip()
             card_end = rel.get('cardinality_end', '').strip()
 
