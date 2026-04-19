@@ -333,10 +333,31 @@ def validate_model(classes_dict, relationships_list):
         raise ValueError(Msg.ERR_EMPTY_MODEL)
     
     seen_classes = set()
+    # SQL reserved words — checked against both class names and attribute names.
     reserved = {
+        # --- Original List ---
         'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE',
         'PROCEDURE', 'FUNCTION', 'VIEW', 'INDEX', 'TRIGGER', 'DATABASE', 'SCHEMA', 'ALTER', 'DROP',
-        'GRANT', 'REVOKE', 'FROM', 'WHERE', 'JOIN', 'AS', 'ON', 'IN', 'INTO', 'VALUES'
+        'GRANT', 'REVOKE', 'FROM', 'WHERE', 'JOIN', 'AS', 'ON', 'IN', 'INTO', 'VALUES',
+
+        # --- Common UML Traps (Business terms that double as SQL commands) ---
+        'KEY', 'LIMIT', 'CONDITION', 'CALL', 'RETURN', 'SHOW', 'SET', 'MATCH', 'ACTION', 
+        'SYSTEM', 'ROLE', 'OPTION',
+
+        # --- Structure and Constraints ---
+        'PRIMARY', 'FOREIGN', 'REFERENCES', 'CONSTRAINT', 'CHECK', 'DEFAULT', 'UNIQUE', 'COLUMN',
+
+        # --- Data Types (Often accidentally used as attribute names) ---
+        'DATE', 'TIME', 'TIMESTAMP', 'FLOAT', 'DOUBLE', 'DECIMAL', 'NUMERIC', 'INT', 
+        'INTEGER', 'CHAR', 'VARCHAR', 'BLOB', 'TEXT',
+
+        # --- Operators and Flow Control ---
+        'AND', 'OR', 'NOT', 'IS', 'NULL', 'LIKE', 'BETWEEN', 'EXISTS', 'ANY', 'ALL', 'SOME',
+        'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'IF',
+
+        # --- Query Modifiers ---
+        'ASC', 'DESC', 'DISTINCT', 'OUTER', 'INNER', 'LEFT', 'RIGHT', 'FULL', 
+        'UNION', 'EXCEPT', 'INTERSECT', 'HAVING', 'BY', 'FOR', 'WITH'
     }
 
     for node_id, data in classes_dict.items():
