@@ -86,9 +86,10 @@ class Msg:
     )
     
     # General type errors
-    ERR_EMPTY_TYPE = (
-        "Modeling Error: Attribute '{attr}' in class '{name}' has no data type defined.\n"
-        "-> Specify a type (e.g., INT, VARCHAR(255), DATE)."
+    ERR_PK_NO_TYPE = (
+        "Modeling Error: Primary Key attribute '{attr}' in class '{name}' has no data type defined.\n"
+        "-> The PK is the spine of the table and every FK that references it inherits its type.\n"
+        "-> Specify a type (e.g., INT, BIGINT, VARCHAR(36))."
     )
     ERR_MALFORMED_TYPE = (
         "Modeling Error: Invalid type syntax '{type}' for attribute '{attr}' in class '{name}'.\n"
@@ -119,6 +120,7 @@ class Msg:
     WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
     WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<n>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
+    WARN_TYPE_FALLBACK_EMPTY = "[Type Replaced] Attribute '{attr}' in '{name}' has no type defined. Using 'varchar(255)'."
     
     WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
     ERR_INTERFACE = (
@@ -285,9 +287,10 @@ def validate_type_parameters(raw_type, attr_name, class_name):
     Returns: (is_valid, error_message, warnings_list)
     """
     if not raw_type or not str(raw_type).strip():
-        return (False, Msg.ERR_EMPTY_TYPE.format(
-            attr=attr_name, name=class_name
-        ), [])
+        # Empty type: the caller is responsible for deciding whether this is an
+        # error (pk_ columns) or a fallback (regular columns). Return valid here
+        # so the caller's explicit check runs first.
+        return (True, None, [])
     
     raw_type_clean = str(raw_type).strip().lower()
     warnings = []
@@ -408,18 +411,34 @@ def validate_model(classes_dict, relationships_list):
                 raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
 
             # ============ ENHANCED TYPE VALIDATION ============
-            raw_type = col.get('type', '').strip()
-            
-            # Run comprehensive type parameter validation
+            raw_type = str(col.get('type') or '').strip()
+            is_pk_col = col.get('is_pk', False)
+
+            # Empty type: strict for PKs, permissive fallback for regular columns.
+            # PKs must have an explicit type because every FK that references this
+            # table will inherit that type. A VARCHAR PK would propagate across the
+            # entire schema silently, which is a structural integrity problem.
+            if not raw_type:
+                if is_pk_col:
+                    raise ValueError(Msg.ERR_PK_NO_TYPE.format(
+                        attr=attr_name, name=c_name
+                    ))
+                else:
+                    col['type'] = 'varchar(255)'
+                    warnings_list.append(Msg.WARN_TYPE_FALLBACK_EMPTY.format(
+                        attr=attr_name, name=c_name
+                    ))
+                    continue  # Nothing more to validate for this column
+
+            # Run comprehensive type parameter validation (varchar length, decimal scale, etc.)
             is_valid, error, type_warnings = validate_type_parameters(raw_type, attr_name, c_name)
             warnings_list.extend(type_warnings)
-            
+
             if not is_valid:
-                # Type parameter error - raise it
                 raise ValueError(error)
-            
-            # Check if type is recognized (fallback to varchar if unknown)
-            raw_type_lower = str(raw_type).lower()
+
+            # Unknown type: always fall back to VARCHAR(255) with a warning
+            raw_type_lower = raw_type.lower()
             if not any(v in raw_type_lower for v in valid_types):
                 original = col.get('type', 'None')
                 col['type'] = 'varchar(255)'
