@@ -333,7 +333,11 @@ def validate_model(classes_dict, relationships_list):
         raise ValueError(Msg.ERR_EMPTY_MODEL)
     
     seen_classes = set()
-    reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
+    reserved = {
+        'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE',
+        'PROCEDURE', 'FUNCTION', 'VIEW', 'INDEX', 'TRIGGER', 'DATABASE', 'SCHEMA', 'ALTER', 'DROP',
+        'GRANT', 'REVOKE', 'FROM', 'WHERE', 'JOIN', 'AS', 'ON', 'IN', 'INTO', 'VALUES'
+    }
 
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()
