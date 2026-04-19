@@ -412,19 +412,22 @@ def apply_relational_rules(classes_dict, relationships_list):
         
         # One-to-One (1:1)
         elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
-            is_nullable = c_start.startswith('0')
+            is_self_reference = (rel['source_id'] == rel['target_id'])
+            is_nullable = True if is_self_reference else c_end.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable, on_delete=on_delete)
         
        # One-to-Many (1:N)
         elif c_start in ['1', '0..1', ''] and any(x in c_end.lower() for x in ['*', 'n', 'm']):
-            is_nullable = c_start.startswith('0')
+            is_self_reference = (rel['source_id'] == rel['target_id'])
+            is_nullable = True if is_self_reference else c_end.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
         
         # Many-to-One (N:1)
         elif any(x in c_start.lower() for x in ['*', 'n', 'm']) and c_end in ['1', '0..1', '']:
-            is_nullable = c_end.startswith('0')
+            is_self_reference = (rel['source_id'] == rel['target_id'])
+            is_nullable = True if is_self_reference else c_end.startswith('0')
             role = rel_name if (is_conflict and rel_name) else rel.get('role_start', '')
             inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
             
