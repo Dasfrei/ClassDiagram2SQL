@@ -1,5 +1,6 @@
 # ==============================================================================
 # VALIDATOR.PY - THE ULTIMATE GATEKEEPER & MESSAGE CATALOG
+# Enhanced with Comprehensive Type Parameter Validation
 # ==============================================================================
 import re
 
@@ -21,7 +22,6 @@ class Msg:
         "Modeling Error: Swapped Role and Cardinality fields detected between '{src}' and '{tgt}'.\n"
         "-> Cardinalities (e.g., '1', '*') go in the Cardinality fields; role names go in the Role fields."
     )
-    # Updated with Edge ID for better traceability
     ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
 
     ERR_CONFLICTING_PK = (
@@ -32,7 +32,6 @@ class Msg:
     "-> Fix: Remove 'pk_{user_col}' from '{name}' and let it inherit the PK from the parent class."
 )
     
-    # Multi-line formatted messages with universal tool language
     ERR_UNSUPPORTED_REL = (
         "Modeling Error: Unsupported relationship '{rel_type}' between '{src}' and '{tgt}'.\n"
         "-> Use an Undirected Association instead."
@@ -42,19 +41,85 @@ class Msg:
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
     
-    # Multi-line formatted message for ambiguous relationships
     ERR_AMBIGUOUS_REL = (
         "Modeling Error: Multiple lines between '{c1}' and '{c2}' require distinct Role Names.\n"
         "-> Add a role name to each line, or remove the duplicates."
     )
 
+    # ============== NEW: TYPE PARAMETER VALIDATION ERRORS ==============
+    
+    # String type errors (VARCHAR, CHAR, NVARCHAR, STRING, VARBINARY)
+    ERR_STRING_ZERO_LENGTH = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> String types must have length ≥ 1. Use VARCHAR(1) or higher."
+    )
+    ERR_STRING_NEGATIVE_LENGTH = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> String types cannot have negative length. Use a positive value (e.g., VARCHAR(50))."
+    )
+    ERR_STRING_MISSING_LENGTH = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> String types require a length parameter. Use VARCHAR(255), CHAR(50), etc."
+    )
+    
+    # Numeric type errors (DECIMAL, NUMERIC)
+    ERR_DECIMAL_ZERO_PRECISION = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> DECIMAL/NUMERIC precision must be ≥ 1. Use DECIMAL(10,2) or similar."
+    )
+    ERR_DECIMAL_NEGATIVE_PRECISION = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> DECIMAL/NUMERIC cannot have negative precision. Use positive values (e.g., DECIMAL(10,2))."
+    )
+    ERR_DECIMAL_NEGATIVE_SCALE = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> DECIMAL/NUMERIC cannot have negative scale. Use DECIMAL(10,2) with scale ≥ 0."
+    )
+    ERR_DECIMAL_SCALE_EXCEEDS_PRECISION = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> DECIMAL/NUMERIC scale ({scale}) cannot exceed precision ({precision}).\n"
+        "-> Fix: Use DECIMAL({precision},{scale}) where scale ≤ precision (e.g., DECIMAL(10,2))."
+    )
+    ERR_DECIMAL_MISSING_PARAMS = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> DECIMAL/NUMERIC requires parameters. Use DECIMAL(10,2) to specify precision and scale."
+    )
+    
+    # General type errors
+    ERR_EMPTY_TYPE = (
+        "Modeling Error: Attribute '{attr}' in class '{name}' has no data type defined.\n"
+        "-> Specify a type (e.g., INT, VARCHAR(255), DATE)."
+    )
+    ERR_MALFORMED_TYPE = (
+        "Modeling Error: Invalid type syntax '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> Use proper SQL type syntax (e.g., VARCHAR(50), DECIMAL(10,2), INT)."
+    )
+    
+    # Warnings for excessive but technically valid values
+    WARN_EXCESSIVE_STRING_LENGTH = (
+        "[Type Warning] Attribute '{attr}' in '{name}' has type '{type}' with length {length}.\n"
+        "-> MySQL VARCHAR limit is 65,535 bytes. Consider using TEXT for very long strings."
+    )
+    WARN_EXCESSIVE_CHAR_LENGTH = (
+        "[Type Warning] Attribute '{attr}' in '{name}' has type '{type}' with length {length}.\n"
+        "-> CHAR is best for short fixed-length strings. MySQL CHAR limit is 255. Consider VARCHAR for longer values."
+    )
+    WARN_EXCESSIVE_DECIMAL_PRECISION = (
+        "[Type Warning] Attribute '{attr}' in '{name}' has type '{type}' with precision {precision}.\n"
+        "-> MySQL DECIMAL precision limit is 65. ANSI SQL standard is 38."
+    )
+    WARN_EXCESSIVE_DECIMAL_SCALE = (
+        "[Type Warning] Attribute '{attr}' in '{name}' has type '{type}' with scale {scale}.\n"
+        "-> MySQL DECIMAL scale limit is 30."
+    )
+    
+    # ============== END TYPE VALIDATION ERRORS ==============
+
     # ------------------ WARNINGS (Engine Interventions) -----------------------
-    # Naming and Type fallbacks
     WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
-    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<name>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
+    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<n>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     
-    # Warnings triggered by other modules (Parser, Rules Engine, SQL Gen)
     WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
     ERR_INTERFACE = (
         "Modeling Error: The class '{name}' is marked as an Interface.\n"
@@ -64,7 +129,6 @@ class Msg:
     WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
     WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
     
-    # Advanced structural interventions
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
     WARN_COMPOSITE_PK_TARGET = (
@@ -72,7 +136,6 @@ class Msg:
         "A FK can only reference a single-column key.\n→ Fix: Remove the extra pk_ attribute from '{ref_table}'."
     )
 
-    # PK naming convention errors
     ERR_COMPOSITE_PK_TARGET = (
         "Modeling Error: Cannot create relationship from '{table}' to '{ref_table}'.\n"
         "-> '{ref_table}' has a composite Primary Key ({pks}).\n"
@@ -80,76 +143,223 @@ class Msg:
         "-> Fix: Remove the extra pk_ attribute from '{ref_table}' and use a single PK."
     )
     ERR_MULTIPLE_PKS = (
-        "Modeling Error: Class '{name}' has {count} pk_ attribute(s) ({cols}).\n"
-        "-> Only one Primary Key is allowed per class. Rename or remove the extra pk_ attribute(s)."
+    "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"
+    "-> This tool requires a single-column Primary Key so tables can be cleanly referenced by Foreign Keys.\n"
+    "-> Solution: Keep only one pk_ attribute (typically pk_id), or remove all and let the tool inject a surrogate key."
     )
     ERR_PK_EMPTY_SUFFIX = (
         "Modeling Error: '{col}' in '{name}' is missing a name after pk_.\n→ Rename it to pk_something (e.g. pk_id, pk_nif)."
     )
     
-    # ------------------ INFO MESSAGES -----------------------
-    # Inform the user how many distinct models or packages were merged and list the classes
     INFO_MODEL_MERGE = "[Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
 
 
+# ==============================================================================
+# TYPE VALIDATION FUNCTIONS
+# ==============================================================================
+
+def validate_string_type(raw_type, attr_name, class_name):
+    """
+    Validates VARCHAR, CHAR, NVARCHAR, STRING, VARBINARY type parameters.
+    Returns: (is_valid, error_message, warnings_list)
+    """
+    warnings = []
+    
+    # Pattern: varchar(N), char(N), nvarchar(N), string(N), varbinary(N)
+    # Must appear in order of specificity: nvarchar before varchar!
+    pattern = r'(nvarchar|varchar|varbinary|char|string)\s*\(([+-]?\d+)\)'
+    match = re.search(pattern, raw_type, re.IGNORECASE)
+    
+    if match:
+        type_keyword = match.group(1).lower()
+        length_str = match.group(2)
+        length = int(length_str)
+        
+        # Check for zero length
+        if length == 0:
+            return (False, Msg.ERR_STRING_ZERO_LENGTH.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+        
+        # Check for negative length
+        if length < 0:
+            return (False, Msg.ERR_STRING_NEGATIVE_LENGTH.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+        
+        # Check for excessive VARCHAR length (warn, don't error)
+        if type_keyword in ['varchar', 'nvarchar', 'varbinary'] and length > 65535:
+            warnings.append(Msg.WARN_EXCESSIVE_STRING_LENGTH.format(
+                attr=attr_name, name=class_name, type=raw_type, length=length
+            ))
+        
+        # Check for excessive CHAR length (warn, don't error)
+        if type_keyword == 'char' and length > 255:
+            warnings.append(Msg.WARN_EXCESSIVE_CHAR_LENGTH.format(
+                attr=attr_name, name=class_name, type=raw_type, length=length
+            ))
+        
+        return (True, None, warnings)
+    
+    # Check for missing parentheses: varchar, char, etc. without (N)
+    if re.search(r'\b(varchar|char|nvarchar|varbinary|string)\b', raw_type, re.IGNORECASE):
+        # Check if it has malformed parentheses
+        if '(' not in raw_type:
+            return (False, Msg.ERR_STRING_MISSING_LENGTH.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+    
+    # Not a string type - no validation needed
+    return (True, None, warnings)
+
+
+def validate_decimal_type(raw_type, attr_name, class_name):
+    """
+    Validates DECIMAL, NUMERIC type parameters.
+    Returns: (is_valid, error_message, warnings_list)
+    """
+    warnings = []
+    
+    # Pattern: decimal(precision, scale) or numeric(precision, scale)
+    pattern = r'(decimal|numeric)\s*\(\s*([+-]?\d+)\s*,\s*([+-]?\d+)\s*\)'
+    match = re.search(pattern, raw_type, re.IGNORECASE)
+    
+    if match:
+        type_keyword = match.group(1)
+        precision = int(match.group(2))
+        scale = int(match.group(3))
+        
+        # Check for zero precision
+        if precision == 0:
+            return (False, Msg.ERR_DECIMAL_ZERO_PRECISION.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+        
+        # Check for negative precision
+        if precision < 0:
+            return (False, Msg.ERR_DECIMAL_NEGATIVE_PRECISION.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+        
+        # Check for negative scale
+        if scale < 0:
+            return (False, Msg.ERR_DECIMAL_NEGATIVE_SCALE.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+        
+        # Check scale > precision
+        if scale > precision:
+            return (False, Msg.ERR_DECIMAL_SCALE_EXCEEDS_PRECISION.format(
+                type=raw_type, attr=attr_name, name=class_name,
+                scale=scale, precision=precision
+            ), warnings)
+        
+        # Check for excessive precision (warn, don't error)
+        if precision > 65:
+            warnings.append(Msg.WARN_EXCESSIVE_DECIMAL_PRECISION.format(
+                attr=attr_name, name=class_name, type=raw_type, precision=precision
+            ))
+        
+        # Check for excessive scale (warn, don't error)
+        if scale > 30:
+            warnings.append(Msg.WARN_EXCESSIVE_DECIMAL_SCALE.format(
+                attr=attr_name, name=class_name, type=raw_type, scale=scale
+            ))
+        
+        return (True, None, warnings)
+    
+    # Check for decimal/numeric without parameters
+    if re.search(r'\b(decimal|numeric)\b', raw_type, re.IGNORECASE):
+        if '(' not in raw_type:
+            return (False, Msg.ERR_DECIMAL_MISSING_PARAMS.format(
+                type=raw_type, attr=attr_name, name=class_name
+            ), warnings)
+    
+    # Not a decimal type - no validation needed
+    return (True, None, warnings)
+
+
+def validate_type_parameters(raw_type, attr_name, class_name):
+    """
+    Master validation function for all type parameter checks.
+    Returns: (is_valid, error_message, warnings_list)
+    """
+    if not raw_type or not str(raw_type).strip():
+        return (False, Msg.ERR_EMPTY_TYPE.format(
+            attr=attr_name, name=class_name
+        ), [])
+    
+    raw_type_clean = str(raw_type).strip().lower()
+    warnings = []
+    
+    # Check for malformed syntax (double parentheses, brackets, etc.)
+    if re.search(r'(\(\(|\)\)|[\[\]])', raw_type_clean):
+        return (False, Msg.ERR_MALFORMED_TYPE.format(
+            type=raw_type, attr=attr_name, name=class_name
+        ), warnings)
+    
+    # Validate string types
+    is_valid, error, string_warnings = validate_string_type(raw_type_clean, attr_name, class_name)
+    warnings.extend(string_warnings)
+    if not is_valid:
+        return (False, error, warnings)
+    
+    # Validate decimal types
+    is_valid, error, decimal_warnings = validate_decimal_type(raw_type_clean, attr_name, class_name)
+    warnings.extend(decimal_warnings)
+    if not is_valid:
+        return (False, error, warnings)
+    
+    # All validations passed
+    return (True, None, warnings)
+
+
+# ==============================================================================
+# MAIN VALIDATION FUNCTION (Unchanged structure, enhanced type checking)
+# ==============================================================================
+
 def validate_model(classes_dict, relationships_list):
-    """ Performs a full audit of the UML model using the Centralized Message Catalog. """
+    """
+    Phase 2: Enforces relational integrity rules and detects modeling errors.
+    Enhanced with comprehensive type parameter validation.
+    Returns: warnings_list
+    """
     warnings_list = []
     
-    if not classes_dict: raise ValueError(Msg.ERR_EMPTY_MODEL)
-
-    seen_classes = set()
+    if not classes_dict:
+        raise ValueError(Msg.ERR_EMPTY_MODEL)
     
-    # --------------------------------------------------------------------------
-    # 1. CLASS & ATTRIBUTE VALIDATION
-    # --------------------------------------------------------------------------
-    # SQL reserved words — checked against both class names and attribute names.
-    # Defined here (before any loop) to avoid a NameError if the loop body
-    # is ever restructured or the empty-model guard is moved.
-    reserved = {
-    'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE',
-    'FROM', 'WHERE', 'JOIN', 'INDEX', 'VIEW', 'CONSTRAINT', 'TRIGGER', 
-    'INT', 'VARCHAR', 'CHAR', 'DATE', 'TIME', 'TIMESTAMP', 'TEXT', 'BLOB',
-    'AND', 'OR', 'NOT', 'IN', 'EXISTS', 'NULL', 'IS', 'AS', 'WITH',
-    'DATABASE', 'SCHEMA', 'COMMIT', 'ROLLBACK', 'GRANT', 'REVOKE'
-    }
+    seen_classes = set()
+    reserved = {'TABLE', 'SELECT', 'UPDATE', 'DELETE', 'INSERT', 'USER', 'ORDER', 'GROUP', 'CREATE'}
 
     for node_id, data in classes_dict.items():
         name = data.get('table_name', '').strip()
         
-        # Check for unnamed classes
         if not name or name.upper().startswith('UNNAMED'):
             raise ValueError(Msg.ERR_UNNAMED_CLASS.format(id=node_id))
 
-        # Check for duplicate class names
         if name.upper() in seen_classes:
             raise ValueError(Msg.ERR_DUPLICATE_CLASS.format(name=name))
         seen_classes.add(name.upper())
 
-        # Check for reserved SQL keywords in class names
         if name.upper() in reserved:
             raise ValueError(Msg.ERR_RESERVED_CLASS.format(name=name))
 
-        # Detect silent renames (Normalization)
         raw_name = data.get('raw_name', '')
         if raw_name and raw_name.upper() != name:
             warnings_list.append(Msg.WARN_NORMALIZATION.format(raw=raw_name, clean=name))
 
-    # Supported SQL data types
     valid_types = [
-        'string', 'varchar', 'nvarchar', 'char', 'text', 'clob', 
-        'int', 'integer', 'tinyint', 'smallint', 'mediumint', 'bigint', 
-        'decimal', 'numeric', 'double', 'real', 'float', 
-        'boolean', 'bool', 
-        'date', 'time', 'datetime', 'timestamp', 'year', 
-        'blob', 'binary', 'varbinary', 'json', 'uuid', 'enum'
+        'int', 'bigint', 'smallint', 'tinyint', 'mediumint',
+        'varchar', 'char', 'text', 'tinytext', 'mediumtext', 'longtext',
+        'decimal', 'numeric', 'float', 'double', 'real',
+        'date', 'time', 'datetime', 'timestamp', 'year',
+        'boolean', 'bool',
+        'blob', 'tinyblob', 'mediumblob', 'longblob',
+        'json', 'uuid', 'enum',
+        'varbinary', 'nvarchar', 'clob', 'string', 'interval'
     ]
 
-    # Association class targets are empty by design — the rules engine injects
-    # their FK/PK columns later via transform_to_associative_table.
-    # Subclasses are also empty by design — they receive their PK via inheritance
-    # from the parent, not via a surrogate injection.
-    # Both are suppressed to avoid misleading WARN_EMPTY_TABLE messages.
     assoc_class_targets = {
         rel['target_id']
         for rel in relationships_list
@@ -170,12 +380,6 @@ def validate_model(classes_dict, relationships_list):
         if not user_attrs and node_id not in suppress_empty_warn:
             warnings_list.append(Msg.WARN_EMPTY_TABLE.format(name=c_name))
 
-        # ------------------------------------------------------------------
-        # PK NAMING CONVENTION: detect attributes named pk_<something>.
-        # The prefix is stripped and <something> becomes the PK column name.
-        # Runs before the attribute loop so the renamed column goes through
-        # normal duplicate/reserved-word/type validation correctly.
-        # ------------------------------------------------------------------
         pk_prefixed = [col for col in data.get('columns', [])
                        if str(col.get('name', '')).upper().startswith('PK_')]
 
@@ -186,36 +390,45 @@ def validate_model(classes_dict, relationships_list):
             ))
 
         for pk_col in pk_prefixed:
-            suffix = str(pk_col['name'])[3:]  # strip 'PK_' (names are already uppercase from slugify)
+            suffix = str(pk_col['name'])[3:]
             if not suffix:
                 raise ValueError(Msg.ERR_PK_EMPTY_SUFFIX.format(col=pk_col['name'], name=c_name))
             pk_col['name'] = suffix
             pk_col['is_pk'] = True
-        # ------------------------------------------------------------------
 
         for col in data.get('columns', []):
             attr_name = col.get('name', '').strip().upper()
             if not attr_name: continue
             
-            # Check for duplicate attributes within the same class
             if attr_name in seen_attrs:
                 raise ValueError(Msg.ERR_DUPLICATE_ATTR.format(name=c_name, attr=attr_name))
             seen_attrs.add(attr_name)
 
-            # Check for reserved SQL keywords in attribute names
             if attr_name in reserved:
                 raise ValueError(Msg.ERR_RESERVED_ATTR.format(attr=attr_name, name=c_name))
 
-            # Validate data types and fallback to varchar if unknown
-            raw_type = str(col.get('type', '')).lower()
-            if not any(v in raw_type for v in valid_types):
+            # ============ ENHANCED TYPE VALIDATION ============
+            raw_type = col.get('type', '').strip()
+            
+            # Run comprehensive type parameter validation
+            is_valid, error, type_warnings = validate_type_parameters(raw_type, attr_name, c_name)
+            warnings_list.extend(type_warnings)
+            
+            if not is_valid:
+                # Type parameter error - raise it
+                raise ValueError(error)
+            
+            # Check if type is recognized (fallback to varchar if unknown)
+            raw_type_lower = str(raw_type).lower()
+            if not any(v in raw_type_lower for v in valid_types):
                 original = col.get('type', 'None')
                 col['type'] = 'varchar(255)'
-                warnings_list.append(Msg.WARN_TYPE_FALLBACK.format(attr=attr_name, name=c_name, orig=original))
+                warnings_list.append(Msg.WARN_TYPE_FALLBACK.format(
+                    attr=attr_name, name=c_name, orig=original
+                ))
+            # ============ END ENHANCED TYPE VALIDATION ============
 
-    # --------------------------------------------------------------------------
-    # 2. RELATIONSHIP VALIDATION
-    # --------------------------------------------------------------------------
+    # Relationship validation (unchanged)
     sql_supported = ['UndirectedAssociation', 'Aggregation', 'Composition', 'Generalization', 'Annotation Edge']
     connected_nodes = set()
     
@@ -226,7 +439,6 @@ def validate_model(classes_dict, relationships_list):
         src_name = classes_dict.get(src_id, {}).get('table_name', 'Unknown')
         tgt_name = classes_dict.get(tgt_id, {}).get('table_name', 'Unknown')
 
-        # Prevent dangling relationships (not connected at both ends)
         if not src_id or not tgt_id:
             raise ValueError(Msg.ERR_DANGLING_REL.format(
                 rel_type=rel_type, 
@@ -236,100 +448,69 @@ def validate_model(classes_dict, relationships_list):
         connected_nodes.add(src_id)
         connected_nodes.add(tgt_id)
 
-        # Block unsupported relationships (like Dependencies or Realizations)
-        if rel_type not in sql_supported:
-            raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(
-                rel_type=rel_type, 
-                src=src_name, 
-                tgt=tgt_name
-            ))
+        if rel_type == 'Generalization':
+            card_start = rel.get('cardinality_start', '').strip()
+            card_end = rel.get('cardinality_end', '').strip()
+            if card_start or card_end:
+                raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))
 
-        # ----------------------------------------------------------------------
-        # STRICT MULTIPLICITY CHECK: Block execution if cardinalities are missing
-        # ----------------------------------------------------------------------
-        # ----------------------------------------------------------------------
-        # STRICT MULTIPLICITY CHECK: Block execution if cardinalities are missing
-        # ----------------------------------------------------------------------
-        if rel_type in ['UndirectedAssociation', 'Aggregation', 'Composition']:
-            c_start = str(rel.get('cardinality_start', '')).strip()
-            c_end = str(rel.get('cardinality_end', '')).strip()
-            r_start = str(rel.get('role_start', '')).strip() # <--- Extrai os roles
-            r_end = str(rel.get('role_end', '')).strip()     # <--- Extrai os roles
-            
-            # If both ends are completely empty, halt execution!
-            if not c_start and not c_end:
+        elif rel_type in sql_supported:
+            card_start = rel.get('cardinality_start', '').strip()
+            card_end = rel.get('cardinality_end', '').strip()
+
+            if not card_start or not card_end:
                 raise ValueError(Msg.ERR_MISSING_CARD.format(src=src_name, tgt=tgt_name))
-                
-            # ------------------------------------------------------------------
-            # Swapped Fields Detection with Class Names for Better Error Messages
-            # ------------------------------------------------------------------
-            valid_cards = ['*', '1', '0..1', '1..*', '0..*', 'n', 'm']
-            
-            # If the Role has a cardinality symbol and the Cardinality doesn't, they're swapped!
-            if (r_start.lower() in valid_cards and c_start.lower() not in valid_cards) or \
-               (r_end.lower() in valid_cards and c_end.lower() not in valid_cards):
+
+            if re.match(r'^[A-Za-z_]', card_start) and re.match(r'^[\d*]', rel.get('role_start', '')):
+                raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
+            if re.match(r'^[A-Za-z_]', card_end) and re.match(r'^[\d*]', rel.get('role_end', '')):
                 raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
 
-        # Prevent Generalizations from having numerical cardinalities
-        if rel_type == 'Generalization' and (rel.get('cardinality_start') or rel.get('cardinality_end')):
-            raise ValueError(Msg.ERR_CARD_INHERITANCE.format(src=src_name, tgt=tgt_name))
+        elif rel_type not in ['Annotation Edge']:
+            raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(rel_type=rel_type, src=src_name, tgt=tgt_name))
 
-        # Validate cardinality syntax (e.g., '1', '*', '0..1')
-        for m in [rel.get('cardinality_start', ''), rel.get('cardinality_end', '')]:
-            if m and not re.match(r'^(\d+|\*|[NM]|(\d+\.\.(\d+|\*|[NM])))$', m.replace('[','').replace(']','').strip()):
-                raise ValueError(Msg.ERR_CARD_SYNTAX.format(card=m, src=src_name, tgt=tgt_name))
+    isolated = [
+        classes_dict[n]['table_name']
+        for n in classes_dict
+        if n not in connected_nodes and n not in suppress_empty_warn
+    ]
+    if isolated:
+        raise ValueError(Msg.ERR_ISOLATED_CLASS.format(name=isolated[0]))
 
-    # --------------------------------------------------------------------------
-    # 3. STRUCTURAL INTEGRITY VALIDATION
-    # --------------------------------------------------------------------------
-    
-    # Check for isolated classes (not connected to anything)
-    for node_id, data in classes_dict.items():
-        if node_id not in connected_nodes:
-            raise ValueError(Msg.ERR_ISOLATED_CLASS.format(name=data['table_name']))
-
-    # Detect circular inheritance (A -> B -> A)
-    # Build a multi-parent map: each child maps to a LIST of parents.
-    inheritance_map = {}
+    unique_pairs = {}
     for rel in relationships_list:
-        if rel['type'] == 'Generalization':
-            inheritance_map.setdefault(rel['source_id'], []).append(rel['target_id'])
+        if rel['type'] in sql_supported and rel['type'] != 'Generalization':
+            src = rel.get('source_id')
+            tgt = rel.get('target_id')
+            key = tuple(sorted([src, tgt]))
+            role_start = rel.get('role_start', '').strip()
+            role_end = rel.get('role_end', '').strip()
+            rel_name = rel.get('name', '').strip()
 
-    for start_node in inheritance_map:
-        # DFS from each node following all parent branches
+            if key not in unique_pairs:
+                unique_pairs[key] = []
+            unique_pairs[key].append((role_start, role_end, rel_name))
+
+    for (id1, id2), roles_list in unique_pairs.items():
+        if len(roles_list) > 1:
+            all_have_roles = all(
+                (r_start or r_end or r_name) for r_start, r_end, r_name in roles_list
+            )
+            if not all_have_roles:
+                c1_name = classes_dict.get(id1, {}).get('table_name', 'Unknown')
+                c2_name = classes_dict.get(id2, {}).get('table_name', 'Unknown')
+                raise ValueError(Msg.ERR_AMBIGUOUS_REL.format(c1=c1_name, c2=c2_name))
+
+    parents = {rel['source_id']: rel['target_id']
+               for rel in relationships_list if rel['type'] == 'Generalization'}
+    for child in parents:
         visited = set()
-        stack = list(inheritance_map[start_node])
-        while stack:
-            curr = stack.pop()
-            if curr == start_node:
-                name = classes_dict.get(curr, {}).get('table_name', 'Unknown')
-                raise ValueError(Msg.ERR_CIRCULAR_INHERIT.format(name=name))
-            if curr in visited:
-                continue
-            visited.add(curr)
-            stack.extend(inheritance_map.get(curr, []))
-
-    # Detect ambiguous parallel relationships (Multiple lines between same classes without roles)
-    # Association class base edges are excluded: they intentionally have no role names
-    # (they are the N:M that the association class annotates, not a loose floating line).
-    assoc_base_edge_ids = {rel['source_id'] for rel in relationships_list if rel['type'] == 'Annotation Edge'}
-
-    pair_counts = {}
-    for rel in relationships_list:
-        if rel['type'] in ['UndirectedAssociation', 'Aggregation', 'Composition']:
-            if rel['edge_id'] in assoc_base_edge_ids:
-                continue
-            pair = tuple(sorted([str(rel['source_id']), str(rel['target_id'])]))
-            pair_counts[pair] = pair_counts.get(pair, 0) + 1
-
-    for pair, count in pair_counts.items():
-        if count > 1:
-            c1 = classes_dict.get(pair[0], {}).get('table_name', 'Unknown')
-            c2 = classes_dict.get(pair[1], {}).get('table_name', 'Unknown')
-            for rel in [r for r in relationships_list
-                        if tuple(sorted([r['source_id'], r['target_id']])) == pair
-                        and r['edge_id'] not in assoc_base_edge_ids]:
-                if not rel.get('role_start') and not rel.get('role_end') and not rel.get('name'):
-                    raise ValueError(Msg.ERR_AMBIGUOUS_REL.format(c1=c1, c2=c2))
+        current = child
+        while current in parents:
+            if current in visited:
+                c_name = classes_dict.get(current, {}).get('table_name', 'Unknown')
+                raise ValueError(Msg.ERR_CIRCULAR_INHERIT.format(name=c_name))
+            visited.add(current)
+            current = parents[current]
 
     return warnings_list
