@@ -136,7 +136,16 @@
                                         <strong class="text-dark">Inheritance:</strong> Use <strong>Generalization</strong>. Subclasses will automatically inherit the Parent's Primary Key. Do not manually duplicate ID attributes.
                                     </li>
                                     <li class="mb-1">
-                                        <strong class="text-dark">Many-to-Many (N:M):</strong> Use <strong>Association Classes</strong>. Draw the N:M line, create a class for the attributes, and link them. The engine builds the junction table.
+                                        <strong class="text-dark">Many-to-Many (N:M):</strong>
+                                        <ul class="ps-3 mt-1 mb-2">
+                                            <li class="mb-1"><em>Simple N:M:</em> Draw an Undirected Association with <code>*</code> at both ends. The engine will auto-generate a junction table.</li>
+                                            <li class="mb-1"><em>Association Classes (N:M with Attributes):</em> The engine builds the junction table using the parents' native types as a composite PK, while keeping your custom attributes.
+                                                <ul class="ps-3 mt-1">
+                                                    <li class="mb-1"><strong>Signavio Tip:</strong> Use an <strong>Annotation Edge</strong> to link your class directly to the N:M association line. If Signavio won't let you snap the link, simply recreate the class and link it to the association without naming the edge or adding cardinalities.</li>
+                                                    <li><strong>BOUML Tip:</strong> Use the native <em>AssociationClass</em> element.</li>
+                                                </ul>
+                                            </li>
+                                        </ul>
                                     </li>
                                     <li class="mb-1">
                                         <strong class="text-dark">Deletions (Cascade):</strong> Use <strong>Composition</strong> (filled diamond) to trigger <code>ON DELETE CASCADE</code>. Use standard Associations for <code>RESTRICT</code>.
@@ -218,7 +227,7 @@
 
         <div class="text-light">
             <span style="opacity: 0.85;">Author:</span> 
-            <strong class="text-white" style="font-size: 0.85rem; letter-spacing: 0.5px;">DANIEL FREIRE</strong>
+            <strong class="text-white" style="font-size: 0.85rem;">DANIEL FREIRE</strong>
             <span class="mx-2 text-info">•</span>
             <a href="mailto:dasfe@iscte-iul.pt" class="text-info text-decoration-none fw-bold">dasfe@iscte-iul.pt</a>
             
