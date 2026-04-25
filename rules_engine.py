@@ -429,8 +429,20 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
-                # else: column already present (diamond — shared grandparent already
-                # injected by the first path). Skip silently.
+                else:
+                    # Diamond inheritance — the PK column already exists (injected by
+                    # the first parent path, e.g. STAFF.NIF for RESIDENT_INTERN).
+                    # We must NOT add another column, but we DO need a second FK
+                    # constraint so the DB enforces that this row also exists in
+                    # the second parent table (e.g. RESIDENT_INTERN.NIF → PATIENT(NIF)).
+                    # Without this, inserting a RESIDENT_INTERN whose NIF doesn't exist
+                    # in PATIENT would silently succeed, breaking the inheritance contract.
+                    child_class.setdefault('extra_fks', []).append({
+                        "column_name": parent_pk_name,
+                        "references_table": parent_class['table_name'],
+                        "references_pk": parent_pk_name,
+                        "on_delete": "restrict"
+                    })
 
     # --------------------------------------------------------------------------
     # PASS 2: Resolve Standard Relationships (1:N, N:M, Associations)

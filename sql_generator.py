@@ -235,6 +235,30 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
             "columns": schema_cols
         }
 
+        # -----------------------------------------------------------------------
+        # EXTRA FK CONSTRAINTS: Diamond inheritance — same column, multiple parents.
+        # These don't define new columns; they only add ALTER TABLE FK constraints
+        # so the DB enforces every parent table's referential integrity.
+        # Example: RESIDENT_INTERN.NIF must exist in both STAFF(NIF) and PATIENT(NIF).
+        # -----------------------------------------------------------------------
+        for extra_fk in data.get('extra_fks', []):
+            col_name  = extra_fk['column_name'].upper()
+            ref_table = extra_fk['references_table'].upper()
+            ref_pk    = pk_map.get(ref_table, f"{ref_table}_ID")
+            # Include ref_table in name to avoid colliding with the regular
+            # FK_{table}_{col} constraint already generated for the first parent.
+            constraint_name = f"FK_{table_name}_{col_name}_{ref_table}"
+            if len(constraint_name) > 63:
+                hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                constraint_name = f"{constraint_name[:56]}_{hash_str}"
+            delete_rule = extra_fk.get('on_delete', 'restrict')
+            alter_statements.append(
+                f"alter table {table_name}\n"
+                f"   add constraint {constraint_name} foreign key ({col_name})\n"
+                f"   references {ref_table}({ref_pk})\n"
+                f"   on delete {delete_rule} on update cascade\n;"
+            )
+
         sql_lines.append(",\n".join(col_defs))
         
         # 5. INJECT PRIMARY KEY CONSTRAINTS AT THE END OF TABLE CREATION
