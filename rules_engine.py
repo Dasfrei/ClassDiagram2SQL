@@ -15,6 +15,29 @@ def _get_pk_type(class_data):
             return clean_type
     return "integer"
 
+def _get_pk_col_name(class_data):
+    """
+    Returns the actual PK column name from a class, or 'ID' if none is defined yet.
+    The 'ID' fallback is intentional: tables with no user-defined pk_ attribute will
+    receive a surrogate named TABLE_ID from sql_generator, so FK column names that
+    fall back here remain consistent with the eventual surrogate column name.
+    """
+    return next(
+        (c['name'] for c in class_data.get('columns', []) if c.get('is_pk')),
+        'ID'
+    )
+
+def _is_many(card):
+    """
+    Returns True if a cardinality string represents the 'many' side of a relationship.
+    Handles all common UML notations: *, n, m, 0..*, 1..*, 0..n, 1..m, etc.
+    This replaces bare `== '*'` comparisons so that n, m, and ranged-many forms
+    (e.g. '0..*') correctly trigger junction-table creation instead of being
+    silently dropped.
+    """
+    c = card.strip().lower()
+    return c in ('*', 'n', 'm') or c.endswith('..*') or c.endswith('..n') or c.endswith('..m')
+
 def _get_safe_column_name(target_class, base_name, warnings_list):
     """
     Anti-collision logic: Ensures the column name does not already exist in the table.
@@ -45,15 +68,19 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     if not target_class or not referenced_class: return
     
     ref_name = referenced_class['table_name'].upper()
+    # Resolve the actual PK column name once — used for both the FK column name
+    # and the references_pk audit field. Falls back to 'ID' for empty tables
+    # (whose surrogate will also be named TABLE_ID by sql_generator).
+    pk_col = _get_pk_col_name(referenced_class)
     
     # --------------------------------------------------------------------------
     # CLEAN FOREIGN KEY NAMING LOGIC
     # --------------------------------------------------------------------------
     if role_name:
         clean_role = role_name.strip().replace(" ", "_").upper()
-        raw_fk_name = f"FK_{clean_role}_{ref_name}_ID"
+        raw_fk_name = f"FK_{clean_role}_{ref_name}_{pk_col}"
     else:
-        raw_fk_name = f"FK_{ref_name}_ID"
+        raw_fk_name = f"FK_{ref_name}_{pk_col}"
     
     # --- Universal Anti-Collision Logic ---
     fk_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
@@ -67,7 +94,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         "type": f"{pk_type} {null_status}", 
         "is_fk": True,
         "references_table": referenced_class['table_name'],
-        "references_pk": f"{ref_name}_ID",
+        "references_pk": pk_col,
         "is_unique": is_unique,
         "is_pk": is_pk,
         "on_delete": on_delete
@@ -89,15 +116,19 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
     
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
+    # Resolve actual PK column names for FK column naming and audit references_pk.
+    s_pk_col = _get_pk_col_name(source_class)
+    t_pk_col = _get_pk_col_name(target_class)
     
     # Handling self-referencing Many-to-Many
     if source_id == target_id:
         table_name = s_name
         clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else "RELATIONS"
         table_name = f"{table_name}_{clean_rel_name}"
-        
-        col1_base_name = role_start.strip().replace(" ", "_").upper() + "_ID" if role_start else f"{s_name}_ID_1"
-        col2_base_name = role_end.strip().replace(" ", "_").upper() + "_ID" if role_end else f"{t_name}_ID_2"
+        # Use the real PK column name as suffix instead of hardcoded _ID,
+        # so FK_FRIEND_NIF is generated instead of FK_FRIEND_ID when PK is NIF.
+        col1_base_name = role_start.strip().replace(" ", "_").upper() + f"_{s_pk_col}" if role_start else f"{s_name}_{s_pk_col}_1"
+        col2_base_name = role_end.strip().replace(" ", "_").upper() + f"_{s_pk_col}" if role_end else f"{t_name}_{s_pk_col}_2"
         
         fk_name_1 = f"FK_{col1_base_name}"
         fk_name_2 = f"FK_{col2_base_name}"
@@ -109,8 +140,8 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
             clean_rel_name = rel_name.strip().replace(" ", "_").upper()
             table_name = f"{table_name}_{clean_rel_name}"
             
-        fk_name_1 = f"FK_{s_name}_ID"
-        fk_name_2 = f"FK_{t_name}_ID"
+        fk_name_1 = f"FK_{s_name}_{s_pk_col}"
+        fk_name_2 = f"FK_{t_name}_{t_pk_col}"
 
     new_table_id = f"junction_{table_name}"
     
@@ -122,16 +153,18 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
                 "type": f"{s_pk_type} not null",
                 "is_fk": True,
                 "references_table": source_class['table_name'],
-                "references_pk": f"{s_name}_ID",
-                "is_pk": True
+                "references_pk": s_pk_col,
+                "is_pk": True,
+                "on_delete": "restrict"
             },
             {
                 "name": fk_name_2,
                 "type": f"{t_pk_type} not null",
                 "is_fk": True,
                 "references_table": target_class['table_name'],
-                "references_pk": f"{t_name}_ID",
-                "is_pk": True
+                "references_pk": t_pk_col,
+                "is_pk": True,
+                "on_delete": "restrict"
             }
         ]
     }
@@ -155,9 +188,11 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
+    s_pk_col = _get_pk_col_name(source_class)
+    t_pk_col = _get_pk_col_name(target_class)
     
-    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_ID", warnings_list)
-    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_ID", warnings_list)
+    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_{s_pk_col}", warnings_list)
+    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_{t_pk_col}", warnings_list)
     
     # --- THE FIX IS HERE ---
     # Checks if the association class already has a user-defined PK
@@ -168,8 +203,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "type": f"{s_pk_type} not null",
         "is_fk": True,
         "references_table": source_class['table_name'],
-        "references_pk": f"{s_name}_ID",
-        "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
+        "references_pk": s_pk_col,
+        "is_pk": not has_user_pk
     })
     
     assoc_class['columns'].append({
@@ -177,8 +212,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         "type": f"{t_pk_type} not null",
         "is_fk": True,
         "references_table": target_class['table_name'],
-        "references_pk": f"{t_name}_ID",
-        "is_pk": not has_user_pk  # Only acts as a PK if the user hasn't defined one!
+        "references_pk": t_pk_col,
+        "is_pk": not has_user_pk
     })
     
     # STRICT ASSOCIATION CLASS: Deletes the auto-generated ID (surrogate injection)
@@ -405,7 +440,9 @@ def apply_relational_rules(classes_dict, relationships_list):
             transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
             
         # Standard Many-to-Many (N:M)
-        elif c_start == '*' and c_end == '*':
+        # _is_many() handles *, n, m, 0..*, 1..*, 0..n, etc. so that non-asterisk
+        # many-side notations are not silently dropped.
+        elif _is_many(c_start) and _is_many(c_end):
             r_start = rel.get('role_start', '')
             r_end = rel.get('role_end', '')
             create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
