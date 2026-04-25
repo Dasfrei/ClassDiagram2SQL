@@ -384,10 +384,30 @@ def apply_relational_rules(classes_dict, relationships_list):
 
                 existing_cols = [c['name'] for c in child_class['columns']]
                 if parent_pk_name not in existing_cols:
+                    # First (or only) parent: inject the PK column as PK+FK.
+                    # This becomes the child's primary key and FK spine.
                     child_class['columns'].insert(0, {
                         "name": parent_pk_name,
                         "type": f"{parent_pk_type} not null",
                         "is_pk": True,
+                        "is_fk": True,
+                        "references_table": parent_class['table_name'],
+                        "references_pk": parent_pk_name
+                    })
+                else:
+                    # Subsequent parent in multiple inheritance: the child already
+                    # has a PK (from the first parent). A second PK column would
+                    # create a hybrid composite PK, so instead inject a plain FK
+                    # so referential integrity to this parent is preserved.
+                    fk_col_name = _get_safe_column_name(
+                        child_class,
+                        f"FK_{parent_name}_{parent_pk_name}",
+                        warnings_list
+                    )
+                    child_class['columns'].append({
+                        "name": fk_col_name,
+                        "type": f"{parent_pk_type} not null",
+                        "is_pk": False,
                         "is_fk": True,
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
