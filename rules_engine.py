@@ -68,7 +68,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     if not target_class or not referenced_class: return
     
     ref_name = referenced_class['table_name'].upper()
-    # Resolve the actual PK column name once — used for both the FK column name
+    # Resolve the actual PK column name — used for both the FK column name
     # and the references_pk audit field. Falls back to 'ID' for empty tables
     # (whose surrogate will also be named TABLE_ID by sql_generator).
     pk_col = _get_pk_col_name(referenced_class)
@@ -143,6 +143,18 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         fk_name_1 = f"FK_{s_name}_{s_pk_col}"
         fk_name_2 = f"FK_{t_name}_{t_pk_col}"
 
+    new_table_id = f"junction_{table_name}"
+
+    # Guard: if a user-defined class (or another junction table created earlier
+    # in the same pass) already uses this name, append _2, _3, … until unique.
+    # We derive existing names from classes_dict at the moment of insertion so
+    # that junction tables added earlier in the same pass are also included.
+    existing_names = {v['table_name'].upper() for v in classes_dict.values()}
+    base_table_name = table_name
+    counter = 2
+    while table_name.upper() in existing_names:
+        table_name = f"{base_table_name}_{counter}"
+        counter += 1
     new_table_id = f"junction_{table_name}"
     
     classes_dict[new_table_id] = {
@@ -382,10 +394,16 @@ def apply_relational_rules(classes_dict, relationships_list):
                     f"{parent_name}_ID"
                 )
 
-                existing_cols = [c['name'] for c in child_class['columns']]
-                if parent_pk_name not in existing_cols:
-                    # First (or only) parent: inject the PK column as PK+FK.
-                    # This becomes the child's primary key and FK spine.
+                # Check whether the child already has ANY PK column injected.
+                # The old guard (parent_pk_name not in existing_cols) only prevented
+                # duplicate injection when both parents share the same PK column name
+                # (e.g. diamond inheritance where both paths lead to NIF). When two
+                # parents have DIFFERENT PK names (e.g. RESEARCHER.ID and DOCTOR.NIF),
+                # both passed the guard → both injected as is_pk=True → composite PK.
+                has_any_pk = any(c.get('is_pk') for c in child_class['columns'])
+                if not has_any_pk:
+                    # First (or only) parent: inject as PK+FK — this becomes the
+                    # child's primary key and FK spine.
                     child_class['columns'].insert(0, {
                         "name": parent_pk_name,
                         "type": f"{parent_pk_type} not null",
@@ -394,11 +412,10 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
-                else:
-                    # Subsequent parent in multiple inheritance: the child already
-                    # has a PK (from the first parent). A second PK column would
-                    # create a hybrid composite PK, so instead inject a plain FK
-                    # so referential integrity to this parent is preserved.
+                elif parent_pk_name not in [c['name'] for c in child_class['columns']]:
+                    # Subsequent parent whose PK column name is not already present:
+                    # inject as a plain FK to preserve referential integrity without
+                    # creating a hybrid composite PK.
                     fk_col_name = _get_safe_column_name(
                         child_class,
                         f"FK_{parent_name}_{parent_pk_name}",
@@ -412,6 +429,8 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
+                # else: column already present (diamond — shared grandparent already
+                # injected by the first path). Skip silently.
 
     # --------------------------------------------------------------------------
     # PASS 2: Resolve Standard Relationships (1:N, N:M, Associations)
