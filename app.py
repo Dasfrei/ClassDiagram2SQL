@@ -15,12 +15,12 @@ import uuid
 
 app = Flask(__name__)
 
-# No Vercel, apenas a pasta /tmp é gravável
+#  On Vercel only the /tmp directory is writable
 app.config['UPLOAD_FOLDER'] = '/tmp'
 MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
 
+#Generates a ZIP file entirely in memory (no disk writes)
 def create_zip_in_memory(sql_content, audit_content):
-    """Gera um ficheiro ZIP inteiramente na memória RAM."""
     memory_file = io.BytesIO()
     with zipfile.ZipFile(memory_file, 'w') as zf:
         zf.writestr('database_schema.sql', sql_content)
@@ -44,7 +44,7 @@ def convert_xml():
     chosen_tool = request.form.get('tool', 'signavio')
     chosen_dialect = request.form.get('dialect', 'ansi')
 
-    # Validação de tamanho
+    # File size validation
     file.seek(0, 2)
     file_size = file.tell()
     file.seek(0)
@@ -129,7 +129,7 @@ def convert_xml():
 
 @app.route('/download', methods=['POST'])
 def download_zip():
-    """Recebe o conteúdo gerado e devolve um ZIP sem tocar no disco."""
+    """Receives the generated content and returns a ZIP without writing to disk"""
     data = request.get_json(silent=True) or {}
     sql_content = data.get('sql', '-- No SQL generated')
     audit_content = data.get('audit', 'No Audit report generated')

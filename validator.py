@@ -1,6 +1,5 @@
 # ==============================================================================
-# VALIDATOR.PY - THE ULTIMATE GATEKEEPER & MESSAGE CATALOG
-# Enhanced with Comprehensive Type Parameter Validation
+# VALIDATOR.PY 
 # ==============================================================================
 import re
 

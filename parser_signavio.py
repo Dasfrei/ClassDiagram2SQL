@@ -1,5 +1,5 @@
 # ==============================================================================
-# PARSER_XML.PY - Phase 1: The Reader (Extreme Memory Performance Edition)
+# PARSER_XML.PY - Phase 1: The Reader 
 # ==============================================================================
 
 import xml.etree.ElementTree as ET
@@ -16,7 +16,7 @@ def slugify_name(text):
     text = re.sub(r'[^\w\s]', '', text)
     return text.upper().strip('_')
 
-# --- Helper Functions for Namespace-agnostic Streaming ---
+#  Helper Functions for Namespace-agnostic Streaming
 
 def _get_attr(elem, attr_suffix):
     """Safely fetch attributes ignoring XML namespaces (e.g., rdf:about or about)."""

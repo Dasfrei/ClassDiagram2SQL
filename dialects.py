@@ -1,5 +1,5 @@
 # ==============================================================================
-# DIALECTS.PY - Data Type Mapping by SQL Engine (Comprehensive Edition)
+# DIALECTS.PY - Data Type Mapping by SQL Engine
 # ==============================================================================
 import re
 SQL_DIALECTS = {

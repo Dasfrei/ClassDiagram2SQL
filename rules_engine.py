@@ -206,8 +206,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_{s_pk_col}", warnings_list)
     fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_{t_pk_col}", warnings_list)
     
-    # --- THE FIX IS HERE ---
-    # Checks if the association class already has a user-defined PK
+    # Detect whether the association class already has a user-defined PK column
     has_user_pk = any(col.get('is_pk') for col in assoc_class['columns'])
     
     assoc_class['columns'].append({
@@ -511,7 +510,7 @@ def apply_relational_rules(classes_dict, relationships_list):
        # One-to-Many (1:N)
         elif c_start in ['1', '0..1', ''] and any(x in c_end.lower() for x in ['*', 'n', 'm']):
             is_self_reference = (rel['source_id'] == rel['target_id'])
-            # CORREÇÃO: Avaliar o c_start (Lado "Um") em vez do c_end
+            # Evaluate c_start (the "One" side) instead of c_end to determine nullability
             is_nullable = True if is_self_reference else c_start.startswith('0')
             # Prefer role_end (canonical: FK goes into target), fall back to
             # role_start in case the student placed the role on the source end.
@@ -522,7 +521,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         # Many-to-One (N:1)
         elif any(x in c_start.lower() for x in ['*', 'n', 'm']) and c_end in ['1', '0..1', '']:
             is_self_reference = (rel['source_id'] == rel['target_id'])
-            # CORREÇÃO: Avaliar o c_end (Lado "Um") em vez do c_start
+            # Evaluate c_end (the "One" side) instead of c_start to determine nullability
             is_nullable = True if is_self_reference else c_end.startswith('0')
             # Prefer role_start (canonical: FK goes into source), fall back to
             # role_end in case the student placed the role on the target end.
