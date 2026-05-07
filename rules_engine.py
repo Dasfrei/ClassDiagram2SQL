@@ -123,12 +123,12 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
     # Handling self-referencing Many-to-Many
     if source_id == target_id:
         table_name = s_name
-        clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else "RELATIONS"
+        clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else s_name
         table_name = f"{table_name}_{clean_rel_name}"
         # Use the real PK column name as suffix instead of hardcoded _ID,
         # so FK_FRIEND_NIF is generated instead of FK_FRIEND_ID when PK is NIF.
-        col1_base_name = role_start.strip().replace(" ", "_").upper() + f"_{s_pk_col}" if role_start else f"{s_name}_{s_pk_col}_1"
-        col2_base_name = role_end.strip().replace(" ", "_").upper() + f"_{s_pk_col}" if role_end else f"{t_name}_{s_pk_col}_2"
+        col1_base_name = role_start.upper() + f"_{s_name}_{s_pk_col}" if role_start else f"{s_name}_{s_pk_col}_1"
+        col2_base_name = role_end.upper()   + f"_{s_name}_{s_pk_col}" if role_end else f"{s_name}_{s_pk_col}_2"
         
         fk_name_1 = f"FK_{col1_base_name}"
         fk_name_2 = f"FK_{col2_base_name}"
