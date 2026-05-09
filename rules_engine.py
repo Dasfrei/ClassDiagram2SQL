@@ -608,6 +608,80 @@ def apply_relational_rules(classes_dict, relationships_list):
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_start', '') or rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
-            
+
+    # --------------------------------------------------------------------------
+    # PASS 3: Re-process deferred association classes with composite PK targets
+    # --------------------------------------------------------------------------
+    # When an association class (e.g. RespostaAluno) references a target that is
+    # itself an association class (e.g. RespostaQuestao), the target may not yet
+    # have its composite PK injected when Pass 2 processes it — because the
+    # Questao—Aluno association that builds RespostaQuestao's PK may appear later
+    # in the XML. In that case, transform_to_associative_table fell back to the
+    # single-PK path (returning 'ID') and injected a stale single FK column.
+    # This pass detects those stale single-column FKs and replaces them with the
+    # correct composite FK group now that all PKs are fully resolved.
+    # --------------------------------------------------------------------------
+    for rel in relationships_list:
+        if rel['type'] != 'Annotation Edge':
+            continue
+        assoc_class_id = rel['target_id']
+        assoc_class = classes_dict.get(assoc_class_id)
+        if not assoc_class:
+            continue
+
+        # Find the N:M edge this annotation points to
+        nm_edge_id = rel['source_id']
+        nm_rel = next((r for r in relationships_list if r.get('edge_id') == nm_edge_id), None)
+        if not nm_rel:
+            continue
+
+        src_class = classes_dict.get(nm_rel['source_id'])
+        tgt_class = classes_dict.get(nm_rel['target_id'])
+        if not src_class or not tgt_class:
+            continue
+
+        # Check if either side now has a composite PK (more than one is_pk col)
+        s_pk_cols = _get_pk_cols(src_class)
+        t_pk_cols = _get_pk_cols(tgt_class)
+
+        if len(s_pk_cols) <= 1 and len(t_pk_cols) <= 1:
+            continue  # Nothing to fix — both sides are single-PK
+
+        # Detect stale single-column FKs that need replacing
+        s_name = src_class['table_name'].upper()
+        t_name = tgt_class['table_name'].upper()
+
+        # Remove stale FK columns injected with the wrong (single) PK
+        stale_prefixes = (f"FK_{s_name}_", f"FK_{t_name}_")
+        stale_cols = [
+            c for c in assoc_class['columns']
+            if c.get('is_fk')
+            and any(c['name'].upper().startswith(p) for p in stale_prefixes)
+            and not c.get('fk_group')
+            and c.get('references_table', '').upper() in (s_name, t_name)
+        ]
+
+        if not stale_cols:
+            continue  # Already correctly handled or nothing to fix
+
+        # Remove stale columns
+        stale_names = {c['name'] for c in stale_cols}
+        assoc_class['columns'] = [
+            c for c in assoc_class['columns'] if c['name'] not in stale_names
+        ]
+
+        # Re-run transform with all PKs now available
+        has_user_pk = any(
+            c.get('is_pk') and not c.get('is_fk')
+            for c in assoc_class['columns']
+        )
+        transform_to_associative_table(
+            classes_dict,
+            nm_rel['source_id'],
+            nm_rel['target_id'],
+            assoc_class_id,
+            warnings_list
+        )
+
     # Return BOTH the dictionary and the warnings
     return classes_dict, warnings_list

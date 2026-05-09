@@ -4,6 +4,7 @@ import datetime
 import io
 import zipfile
 import traceback
+import tempfile
 from werkzeug.utils import secure_filename
 
 # Import custom modules
@@ -15,8 +16,8 @@ import uuid
 
 app = Flask(__name__)
 
-#  On Vercel only the /tmp directory is writable
-app.config['UPLOAD_FOLDER'] = '/tmp'
+# Uses the system temp directory: /tmp on Vercel/Linux, %TEMP% on Windows
+app.config['UPLOAD_FOLDER'] = tempfile.gettempdir()
 MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024  # 2 MB
 
 #Generates a ZIP file entirely in memory (no disk writes)

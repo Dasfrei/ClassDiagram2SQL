@@ -102,7 +102,7 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
     based on the chosen dialect.
     """
     if not raw_type:
-        # Fallback seguro caso raw_type venha vazio
+        # Safe fallback when raw_type is empty or None
         fallback_dialect = dialect_name if dialect_name in SQL_DIALECTS else "ansi"
         return SQL_DIALECTS[fallback_dialect]["default"]
         

@@ -340,9 +340,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     data_source = schema_data if schema_data is not None else {cls.get('table_name', 'Unknown'): cls for cls in class_list}
     
     total_tables = len(data_source)
-    total_columns = 0
-    total_fks = 0
-    total_uniques = 0
+    
     
     # Tally up columns, constraints, and data types
     type_counts = {}
@@ -453,7 +451,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
         
     report_lines.append("\n")
     # Section 2: Validation Warnings
-    report_lines.append("[3. VALIDATION WARNINGS & FALLBACKS]")
+    report_lines.append("[2. VALIDATION WARNINGS & FALLBACKS]")
     if warnings:
         for w in warnings:
             report_lines.append(w)
@@ -462,7 +460,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     report_lines.append("\n")
     
     # Section 3: Data Dictionary
-    report_lines.append("[4. DATA DICTIONARY BLUEPRINT]\n")
+    report_lines.append("[3. DATA DICTIONARY BLUEPRINT]\n")
     
     for key, data in data_source.items():
         real_table_name = data.get('table_name', key)
