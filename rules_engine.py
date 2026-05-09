@@ -473,7 +473,39 @@ def apply_relational_rules(classes_dict, relationships_list):
                     f"{parent_name}_ID"
                 )
 
-                # Check whether the child already has ANY PK column injected.
+                # [COMPOSITE PK PARENT SUPPORT]
+                # If the parent has a composite PK, inject ALL pk columns into the child.
+                # Each child column gets a shared fk_group so sql_generator emits
+                # one multi-column ALTER TABLE constraint referencing the parent.
+                parent_pk_cols = _get_pk_cols(parent_class)
+                if len(parent_pk_cols) > 1:
+                    has_any_pk = any(c.get('is_pk') for c in child_class['columns'])
+                    if not has_any_pk:
+                        # First parent with composite PK: inject all columns as PK+FK
+                        group_id = f"fkg_{parent_name}_{id(child_class)}"
+                        for pk_col in reversed(parent_pk_cols):
+                            child_class['columns'].insert(0, {
+                                "name": pk_col['name'],
+                                "type": pk_col.get('type', 'integer not null'),
+                                "is_pk": True,
+                                "is_fk": True,
+                                "fk_group": group_id,
+                                "references_table": parent_class['table_name'],
+                                "references_pk": pk_col['name']
+                            })
+                    else:
+                        # Subsequent parent or diamond case with composite PK
+                        for pk_col in parent_pk_cols:
+                            if pk_col['name'] not in [c['name'] for c in child_class['columns']]:
+                                child_class.setdefault('extra_fks', []).append({
+                                    "column_name": pk_col['name'],
+                                    "references_table": parent_class['table_name'],
+                                    "references_pk": pk_col['name'],
+                                    "on_delete": "restrict"
+                                })
+                    continue  # Skip single-PK logic below
+
+                # --- SINGLE PK PARENT (original path, unchanged) ---
                 # The old guard (parent_pk_name not in existing_cols) only prevented
                 # duplicate injection when both parents share the same PK column name
                 # (e.g. diamond inheritance where both paths lead to NIF). When two

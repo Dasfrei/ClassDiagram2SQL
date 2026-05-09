@@ -411,10 +411,16 @@ def validate_model(classes_dict, relationships_list):
                        if str(col.get('name', '')).upper().startswith('PK_')]
 
         if len(pk_prefixed) > 1:
-            cols_str = ', '.join(str(c['name']) for c in pk_prefixed)
-            raise ValueError(Msg.ERR_MULTIPLE_PKS.format(
-                name=c_name, count=len(pk_prefixed), cols=cols_str
-            ))
+            # [USER-DEFINED COMPOSITE PK SUPPORT]
+            # Block composite pk_ only when the class is a subclass — because the
+            # child already inherits a PK from its parent, and a second user-defined
+            # pk_ would create a hybrid composite PK that breaks FK propagation.
+            # For non-subclasses, multiple pk_ columns form a legitimate composite PK.
+            if node_id in subclass_ids:
+                cols_str = ', '.join(str(c['name']) for c in pk_prefixed)
+                raise ValueError(Msg.ERR_MULTIPLE_PKS.format(
+                    name=c_name, count=len(pk_prefixed), cols=cols_str
+                ))
 
         for pk_col in pk_prefixed:
             suffix = str(pk_col['name'])[3:]
