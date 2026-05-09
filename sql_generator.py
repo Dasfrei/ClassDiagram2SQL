@@ -103,6 +103,9 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         # Tracks constraint names already emitted for this table to prevent
         # duplicate constraint names that would cause a runtime SQL error.
         emitted_constraints = set()
+        # [COMPOSITE FK SUPPORT] Collects columns that belong to a composite FK group.
+        # Key: fk_group string, Value: list of column dicts in that group.
+        fk_groups = {}
 
         # Work on a local copy so repeated calls (e.g. dialect switches) never
         # mutate the shared processed_classes and double-inject the surrogate PK.
@@ -174,9 +177,16 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
             if col.get('is_fk'):
                 ref_table = col['references_table'].upper()
 
-                # Guard: if the referenced table has a composite PK, a single-column
-                # FK cannot reference it validly. Raise error to enforce relationship integrity.
-                if ref_table in composite_pk_tables:
+                # [COMPOSITE FK SUPPORT] Column belongs to a composite FK group:
+                # collect it and skip single-column ALTER TABLE generation.
+                # The group will be emitted as one multi-column constraint below.
+                if col.get('fk_group'):
+                    fk_groups.setdefault(col['fk_group'], []).append(col)
+
+                # Guard: if the referenced table has a composite PK and this column
+                # has NO fk_group (i.e. it was NOT prepared for composite FK by
+                # rules_engine_exp), it cannot be resolved — raise the original error.
+                elif ref_table in composite_pk_tables:
                     raise ValueError(Msg.ERR_COMPOSITE_PK_TARGET.format(
                         table=table_name,
                         ref_table=ref_table,
@@ -256,6 +266,35 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 f"alter table {table_name}\n"
                 f"   add constraint {constraint_name} foreign key ({col_name})\n"
                 f"   references {ref_table}({ref_pk})\n"
+                f"   on delete {delete_rule} on update cascade\n;"
+            )
+
+        # -----------------------------------------------------------------------
+        # [COMPOSITE FK SUPPORT] COMPOSITE FK GROUP CONSTRAINTS
+        # Emits one multi-column ALTER TABLE per fk_group collected above.
+        # Each group represents a composite FK referencing a table with a composite PK.
+        # Example: FK(FK_RQ_QUESTO_ID, FK_RQ_ALUNO_ID) → RESPOSTAQUEST___O(FK_QUESTO_ID, FK_ALUNO_ID)
+        # -----------------------------------------------------------------------
+        for group_id, group_cols in fk_groups.items():
+            fk_col_names = ', '.join(c['name'].upper() for c in group_cols)
+            ref_table    = group_cols[0]['references_table'].upper()
+            ref_pk_names = ', '.join(c['references_pk'].upper() for c in group_cols)
+            delete_rule  = group_cols[0].get('on_delete', 'restrict')
+            constraint_name = f"FK_{table_name}_{ref_table}"
+            if len(constraint_name) > 63:
+                hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                constraint_name = f"{constraint_name[:56]}_{hash_str}"
+            if constraint_name in emitted_constraints:
+                suffix = 2
+                base = constraint_name
+                while f"{base}_{suffix}" in emitted_constraints:
+                    suffix += 1
+                constraint_name = f"{base}_{suffix}"
+            emitted_constraints.add(constraint_name)
+            alter_statements.append(
+                f"alter table {table_name}\n"
+                f"   add constraint {constraint_name} foreign key ({fk_col_names})\n"
+                f"   references {ref_table}({ref_pk_names})\n"
                 f"   on delete {delete_rule} on update cascade\n;"
             )
 

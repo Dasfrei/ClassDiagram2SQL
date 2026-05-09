@@ -27,6 +27,14 @@ def _get_pk_col_name(class_data):
         'ID'
     )
 
+def _get_pk_cols(class_data):
+    """
+    [COMPOSITE FK SUPPORT] Returns ALL PK columns as a list of column dicts.
+    Used to detect composite PKs and inject multi-column FK groups.
+    Returns an empty list if no PK columns are found.
+    """
+    return [c for c in class_data.get('columns', []) if c.get('is_pk')]
+
 def _is_many(card):
     """
     Returns True if a cardinality string represents the 'many' side of a relationship.
@@ -62,17 +70,47 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     """
     Injects a cleanly named Foreign Key column into the target table.
     Uses the universal anti-collision mechanism to prevent duplicate column names.
+    [COMPOSITE FK SUPPORT] When the referenced class has a composite PK,
+    injects N FK columns tagged with a shared fk_group identifier so that
+    sql_generator can emit a single multi-column ALTER TABLE constraint.
     """
     target_class = classes_dict.get(target_id)
     referenced_class = classes_dict.get(referenced_id)
     if not target_class or not referenced_class: return
-    
+
     ref_name = referenced_class['table_name'].upper()
-    # Resolve the actual PK column name — used for both the FK column name
-    # and the references_pk audit field. Falls back to 'ID' for empty tables
-    # (whose surrogate will also be named TABLE_ID by sql_generator).
+    null_status = "null" if is_nullable else "not null"
+
+    # --- COMPOSITE PK PATH ---
+    pk_cols = _get_pk_cols(referenced_class)
+    if len(pk_cols) > 1:
+        group_id = f"fkg_{ref_name}_{id(target_class)}"
+        for pk_col in pk_cols:
+            pk_col_name = pk_col['name']
+            if role_name:
+                clean_role = role_name.strip().replace(" ", "_").upper()
+                raw_fk_name = f"FK_{clean_role}_{ref_name}_{pk_col_name}"
+            else:
+                raw_fk_name = f"FK_{ref_name}_{pk_col_name}"
+            fk_col_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
+            pk_raw_type = str(pk_col.get('type', 'integer')).lower()
+            pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
+            target_class['columns'].append({
+                "name": fk_col_name,
+                "type": f"{pk_type} {null_status}",
+                "is_fk": True,
+                "fk_group": group_id,
+                "references_table": referenced_class['table_name'],
+                "references_pk": pk_col_name,
+                "is_unique": False,
+                "is_pk": is_pk,
+                "on_delete": on_delete
+            })
+        return
+
+    # --- SINGLE PK PATH (unchanged) ---
     pk_col = _get_pk_col_name(referenced_class)
-    
+
     # --------------------------------------------------------------------------
     # CLEAN FOREIGN KEY NAMING LOGIC
     # --------------------------------------------------------------------------
@@ -81,17 +119,16 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         raw_fk_name = f"FK_{clean_role}_{ref_name}_{pk_col}"
     else:
         raw_fk_name = f"FK_{ref_name}_{pk_col}"
-    
+
     # --- Universal Anti-Collision Logic ---
     fk_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
     # --------------------------------------------------------------------------
-    
-    null_status = "null" if is_nullable else "not null"
+
     pk_type = _get_pk_type(referenced_class)
-    
+
     new_fk_column = {
         "name": fk_name,
-        "type": f"{pk_type} {null_status}", 
+        "type": f"{pk_type} {null_status}",
         "is_fk": True,
         "references_table": referenced_class['table_name'],
         "references_pk": pk_col,
@@ -99,7 +136,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         "is_pk": is_pk,
         "on_delete": on_delete
     }
-    
+
     target_class['columns'].append(new_fk_column)
 
 def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel_name=None, role_start="", role_end=""):
@@ -189,48 +226,91 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     Transforms a standard class into an Associative Entity (UML Association Class).
     Injects foreign keys from the connected classes into it.
     If the class has no PK, the FKs become a composite PK. If it does, they remain standard FKs.
+    [COMPOSITE FK SUPPORT] When source or target has a composite PK, injects N FK columns
+    per side tagged with a shared fk_group so sql_generator emits a multi-column constraint.
     """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
     assoc_class = classes_dict.get(assoc_class_id)
     if not all([source_class, target_class, assoc_class]): return
-    
+
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
-    
+
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
-    s_pk_col = _get_pk_col_name(source_class)
-    t_pk_col = _get_pk_col_name(target_class)
-    
-    fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_{s_pk_col}", warnings_list)
-    fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_{t_pk_col}", warnings_list)
-    
+
     # Detect whether the association class already has a user-defined PK column
     has_user_pk = any(col.get('is_pk') for col in assoc_class['columns'])
-    
-    assoc_class['columns'].append({
-        "name": fk_name_1,
-        "type": f"{s_pk_type} not null",
-        "is_fk": True,
-        "references_table": source_class['table_name'],
-        "references_pk": s_pk_col,
-        "is_pk": not has_user_pk
-    })
-    
-    assoc_class['columns'].append({
-        "name": fk_name_2,
-        "type": f"{t_pk_type} not null",
-        "is_fk": True,
-        "references_table": target_class['table_name'],
-        "references_pk": t_pk_col,
-        "is_pk": not has_user_pk
-    })
-    
+
+    # --- SOURCE SIDE ---
+    s_pk_cols = _get_pk_cols(source_class)
+    if len(s_pk_cols) > 1:
+        # Composite PK on source: inject one FK column per PK column, grouped
+        group_id = f"fkg_{s_name}_{id(assoc_class)}"
+        for pk_col in s_pk_cols:
+            pk_col_name = pk_col['name']
+            fk_col_name = _get_safe_column_name(assoc_class, f"FK_{s_name}_{pk_col_name}", warnings_list)
+            pk_raw_type = str(pk_col.get('type', 'integer')).lower()
+            pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
+            assoc_class['columns'].append({
+                "name": fk_col_name,
+                "type": f"{pk_type} not null",
+                "is_fk": True,
+                "fk_group": group_id,
+                "references_table": source_class['table_name'],
+                "references_pk": pk_col_name,
+                "is_pk": not has_user_pk
+            })
+    else:
+        # Single PK on source (original path)
+        s_pk_col = _get_pk_col_name(source_class)
+        fk_name_1 = _get_safe_column_name(assoc_class, f"FK_{s_name}_{s_pk_col}", warnings_list)
+        assoc_class['columns'].append({
+            "name": fk_name_1,
+            "type": f"{s_pk_type} not null",
+            "is_fk": True,
+            "references_table": source_class['table_name'],
+            "references_pk": s_pk_col,
+            "is_pk": not has_user_pk
+        })
+
+    # --- TARGET SIDE ---
+    t_pk_cols = _get_pk_cols(target_class)
+    if len(t_pk_cols) > 1:
+        # Composite PK on target: inject one FK column per PK column, grouped
+        group_id = f"fkg_{t_name}_{id(assoc_class)}"
+        for pk_col in t_pk_cols:
+            pk_col_name = pk_col['name']
+            fk_col_name = _get_safe_column_name(assoc_class, f"FK_{t_name}_{pk_col_name}", warnings_list)
+            pk_raw_type = str(pk_col.get('type', 'integer')).lower()
+            pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
+            assoc_class['columns'].append({
+                "name": fk_col_name,
+                "type": f"{pk_type} not null",
+                "is_fk": True,
+                "fk_group": group_id,
+                "references_table": target_class['table_name'],
+                "references_pk": pk_col_name,
+                "is_pk": not has_user_pk
+            })
+    else:
+        # Single PK on target (original path)
+        t_pk_col = _get_pk_col_name(target_class)
+        fk_name_2 = _get_safe_column_name(assoc_class, f"FK_{t_name}_{t_pk_col}", warnings_list)
+        assoc_class['columns'].append({
+            "name": fk_name_2,
+            "type": f"{t_pk_type} not null",
+            "is_fk": True,
+            "references_table": target_class['table_name'],
+            "references_pk": t_pk_col,
+            "is_pk": not has_user_pk
+        })
+
     # STRICT ASSOCIATION CLASS: Deletes the auto-generated ID (surrogate injection)
     # ONLY if the user hasn't defined a natural PK.
     assoc_class['columns'] = [
-        col for col in assoc_class['columns'] 
+        col for col in assoc_class['columns']
         if col['name'] != f"{assoc_class['table_name'].upper()}_ID"
     ]
 
