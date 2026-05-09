@@ -228,6 +228,9 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     If the class has no PK, the FKs become a composite PK. If it does, they remain standard FKs.
     [COMPOSITE FK SUPPORT] When source or target has a composite PK, injects N FK columns
     per side tagged with a shared fk_group so sql_generator emits a multi-column constraint.
+    [USER PK AS FK SUPPORT] When the association class has exactly 2 user-defined pk_ columns,
+    they are treated as FK references (first pk_ → source, second pk_ → target) instead of
+    injecting duplicate FK columns. A warning is emitted to document the assumed order.
     """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
@@ -236,12 +239,56 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
 
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
+    a_name = assoc_class['table_name'].upper()
 
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
 
-    # Detect whether the association class already has a user-defined PK column
-    has_user_pk = any(col.get('is_pk') for col in assoc_class['columns'])
+    # Detect whether the association class already has user-defined PK columns.
+    # Exclude columns that already have references_table set — those are FK columns
+    # that were injected by a previous transform call (e.g. Pass 3 re-processing),
+    # not user-defined pk_ attributes from the original diagram.
+    user_pk_cols = [col for col in assoc_class['columns']
+                    if col.get('is_pk') and not col.get('references_table')]
+    has_user_pk = bool(user_pk_cols)
+
+    # --------------------------------------------------------------------------
+    # [USER PK AS FK] When the user defined exactly 2 pk_ columns in the
+    # association class, treat them as FK references to source and target
+    # rather than injecting separate FK columns. This avoids duplicate columns
+    # (pk_A + FK_A_X) and invalid multi-reference FK constraints.
+    # Convention: first pk_ → source class, second pk_ → target class.
+    # A warning documents this assumed order for the user to verify.
+    # --------------------------------------------------------------------------
+    if len(user_pk_cols) == 2:
+        s_pk_col = _get_pk_col_name(source_class)
+        t_pk_col = _get_pk_col_name(target_class)
+
+        user_pk_cols[0]['is_fk'] = True
+        user_pk_cols[0]['references_table'] = source_class['table_name']
+        user_pk_cols[0]['references_pk']    = s_pk_col
+
+        user_pk_cols[1]['is_fk'] = True
+        user_pk_cols[1]['references_table'] = target_class['table_name']
+        user_pk_cols[1]['references_pk']    = t_pk_col
+
+        warnings_list.append(
+            f"[INFO] '{a_name}': user-defined composite PK detected in association class. "
+            f"Assumed order: '{user_pk_cols[0]['name']}' → {s_name}({s_pk_col}), "
+            f"'{user_pk_cols[1]['name']}' → {t_name}({t_pk_col}). "
+            f"Verify column order matches the diagram."
+        )
+
+        # Remove surrogate if one was injected before this point
+        assoc_class['columns'] = [
+            col for col in assoc_class['columns']
+            if col['name'] != f"{a_name}_ID"
+        ]
+        return  # Do NOT inject duplicate FK columns
+
+    # --------------------------------------------------------------------------
+    # Standard path: no user pk_ (or 1 pk_) — inject FK columns as usual
+    # --------------------------------------------------------------------------
 
     # --- SOURCE SIDE ---
     s_pk_cols = _get_pk_cols(source_class)
@@ -306,7 +353,6 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
             "references_pk": t_pk_col,
             "is_pk": not has_user_pk
         })
-
     # STRICT ASSOCIATION CLASS: Deletes the auto-generated ID (surrogate injection)
     # ONLY if the user hasn't defined a natural PK.
     assoc_class['columns'] = [
@@ -473,39 +519,7 @@ def apply_relational_rules(classes_dict, relationships_list):
                     f"{parent_name}_ID"
                 )
 
-                # [COMPOSITE PK PARENT SUPPORT]
-                # If the parent has a composite PK, inject ALL pk columns into the child.
-                # Each child column gets a shared fk_group so sql_generator emits
-                # one multi-column ALTER TABLE constraint referencing the parent.
-                parent_pk_cols = _get_pk_cols(parent_class)
-                if len(parent_pk_cols) > 1:
-                    has_any_pk = any(c.get('is_pk') for c in child_class['columns'])
-                    if not has_any_pk:
-                        # First parent with composite PK: inject all columns as PK+FK
-                        group_id = f"fkg_{parent_name}_{id(child_class)}"
-                        for pk_col in reversed(parent_pk_cols):
-                            child_class['columns'].insert(0, {
-                                "name": pk_col['name'],
-                                "type": pk_col.get('type', 'integer not null'),
-                                "is_pk": True,
-                                "is_fk": True,
-                                "fk_group": group_id,
-                                "references_table": parent_class['table_name'],
-                                "references_pk": pk_col['name']
-                            })
-                    else:
-                        # Subsequent parent or diamond case with composite PK
-                        for pk_col in parent_pk_cols:
-                            if pk_col['name'] not in [c['name'] for c in child_class['columns']]:
-                                child_class.setdefault('extra_fks', []).append({
-                                    "column_name": pk_col['name'],
-                                    "references_table": parent_class['table_name'],
-                                    "references_pk": pk_col['name'],
-                                    "on_delete": "restrict"
-                                })
-                    continue  # Skip single-PK logic below
-
-                # --- SINGLE PK PARENT (original path, unchanged) ---
+                # Check whether the child already has ANY PK column injected.
                 # The old guard (parent_pk_name not in existing_cols) only prevented
                 # duplicate injection when both parents share the same PK column name
                 # (e.g. diamond inheritance where both paths lead to NIF). When two
@@ -679,18 +693,21 @@ def apply_relational_rules(classes_dict, relationships_list):
         if len(s_pk_cols) <= 1 and len(t_pk_cols) <= 1:
             continue  # Nothing to fix — both sides are single-PK
 
-        # Detect stale single-column FKs that need replacing
+        # Detect stale single-column FKs that need replacing.
+        # Only flag FKs that point to the COMPOSITE-PK side without a fk_group.
+        # FKs pointing to the single-PK side are correct and must NOT be removed.
         s_name = src_class['table_name'].upper()
         t_name = tgt_class['table_name'].upper()
 
-        # Remove stale FK columns injected with the wrong (single) PK
-        stale_prefixes = (f"FK_{s_name}_", f"FK_{t_name}_")
+        composite_side_names = set()
+        if len(s_pk_cols) > 1: composite_side_names.add(s_name)
+        if len(t_pk_cols) > 1: composite_side_names.add(t_name)
+
         stale_cols = [
             c for c in assoc_class['columns']
             if c.get('is_fk')
-            and any(c['name'].upper().startswith(p) for p in stale_prefixes)
             and not c.get('fk_group')
-            and c.get('references_table', '').upper() in (s_name, t_name)
+            and c.get('references_table', '').upper() in composite_side_names
         ]
 
         if not stale_cols:
