@@ -736,17 +736,30 @@ def apply_relational_rules(classes_dict, relationships_list):
         s_name = src_class['table_name'].upper()
         t_name = tgt_class['table_name'].upper()
 
-        # Only flag FKs pointing to the COMPOSITE-PK side without fk_group.
-        # FKs pointing to the single-PK side are correct — do NOT remove them.
+        # Identify which sides have composite PKs
         composite_side_names = set()
         if len(s_pk_cols) > 1: composite_side_names.add(s_name)
         if len(t_pk_cols) > 1: composite_side_names.add(t_name)
 
+        # If ALL FKs pointing to composite-PK sides already have fk_group,
+        # Pass 2 handled them correctly — nothing to fix here.
+        composite_fks = [
+            c for c in assoc_class['columns']
+            if c.get('is_fk')
+            and c.get('references_table', '').upper() in composite_side_names
+        ]
+        if composite_fks and all(c.get('fk_group') for c in composite_fks):
+            continue  # Already correctly injected in Pass 2
+
+        # Remove stale FKs pointing to the composite-PK side (no fk_group)
+        # and also the corresponding single-PK side FKs (to avoid _2 duplication
+        # when transform re-injects them).
+        both_side_names = {s_name, t_name}
         stale_cols = [
             c for c in assoc_class['columns']
             if c.get('is_fk')
             and not c.get('fk_group')
-            and c.get('references_table', '').upper() in composite_side_names
+            and c.get('references_table', '').upper() in both_side_names
         ]
 
         if not stale_cols:

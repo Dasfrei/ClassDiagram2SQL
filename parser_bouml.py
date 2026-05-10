@@ -96,6 +96,24 @@ def parse_simple(file_path):
                         col_raw = child.attrib.get('name', '')
                         col_clean = slugify_name(col_raw)
                         if not col_clean: continue
+
+                        # [BOUML PK STEREOTYPE SUPPORT]
+                        # When gxmi pk prefix = no, BOUML marks PKs with:
+                        #   <xmi:Extension extender="Bouml">
+                        #     <stereotype name="primary key"/>
+                        #   </xmi:Extension>
+                        # instead of using the pk_ prefix convention.
+                        # Detect this stereotype and prepend pk_ so the
+                        # downstream pipeline treats it as a PK column.
+                        if not col_clean.startswith('PK_'):
+                            for ext in child:
+                                if ext.tag.split('}')[-1] == 'Extension':
+                                    for stereo in ext:
+                                        if (stereo.tag.split('}')[-1] == 'stereotype'
+                                                and stereo.attrib.get('name', '').lower() == 'primary key'):
+                                            if not col_clean.startswith('pk_') and not col_clean.upper().startswith('PK_'):
+                                                col_clean = f"pk_{col_clean}"
+                                            break
                         
                         # Handle duplicate attributes
                         original_col_name = col_clean
