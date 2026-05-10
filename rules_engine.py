@@ -35,40 +35,45 @@ def _get_pk_cols(class_data):
     """
     return [c for c in class_data.get('columns', []) if c.get('is_pk')]
 
+def _is_name_match(col_name, table_name):
+    """
+    [NAME MATCHING HELPER] Checks if a column name matches a table name.
+    Allows substring matching (e.g. 'perfil' matches 'perfilacesso')
+    but requires at least 3 characters to prevent greedy false positives.
+    """
+    c = col_name.lower().replace('pk_', '').replace('fk_', '')
+    t = table_name.lower()
+    if c == t: return True
+    if len(c) >= 3 and ((c in t) or (t in c)): return True
+    return False
+
 def _match_pk_cols_to_classes(user_pk_cols, source_class, target_class):
     """
-    [NAME MATCHING] Attempts to map each user-defined pk_ column to either the
-    source or target class by checking if the class table name is a substring
-    of the pk_ column name (case-insensitive).
+    [NAME MATCHING] Attempts to map user-defined pk_ columns to either the
+    source or target class.
 
     Returns (src_col, tgt_col, matched_by_name):
-      - matched_by_name=True  → unambiguous name match found for all columns
-      - matched_by_name=False → fell back to positional order (first→src, second→tgt)
-
-    Works for exactly 2 pk_ columns. For N>2, returns positional fallback.
+      - matched_by_name=True  → unambiguous name match found for both classes
+      - matched_by_name=False → fell back to positional order
     """
-    if len(user_pk_cols) != 2:
-        return user_pk_cols[0], user_pk_cols[1] if len(user_pk_cols) > 1 else None, False
-
-    s_name = source_class['table_name'].lower()
-    t_name = target_class['table_name'].lower()
+    s_name = source_class['table_name']
+    t_name = target_class['table_name']
 
     assignments = {}
     for pk_col in user_pk_cols:
-        col_lower = pk_col['name'].lower()
-        src_match = s_name in col_lower
-        tgt_match = t_name in col_lower
-        if src_match and not tgt_match:
+        src_match = _is_name_match(pk_col['name'], s_name)
+        tgt_match = _is_name_match(pk_col['name'], t_name)
+
+        if src_match and not tgt_match and 'source' not in assignments:
             assignments['source'] = pk_col
-        elif tgt_match and not src_match:
+        elif tgt_match and not src_match and 'target' not in assignments:
             assignments['target'] = pk_col
-        # If both or neither match, fall through to positional
 
     if 'source' in assignments and 'target' in assignments:
         return assignments['source'], assignments['target'], True
 
     # Fallback: positional order
-    return user_pk_cols[0], user_pk_cols[1], False
+    return user_pk_cols[0], user_pk_cols[1] if len(user_pk_cols) > 1 else user_pk_cols[0], False
 
 def _is_many(card):
     """
@@ -115,6 +120,28 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
 
     ref_name = referenced_class['table_name'].upper()
     null_status = "null" if is_nullable else "not null"
+
+    # --------------------------------------------------------------------------
+    # [NEW] MANUAL PK REUSE (TERNARY/N-ARY ASSOCIATIONS)
+    # Check if the target class already has a manual pk_ column that matches
+    # the referenced table's name. If so, convert it to an FK instead of
+    # injecting a new duplicate column.
+    # --------------------------------------------------------------------------
+    for existing_col in target_class['columns']:
+        # We only hijack manual PKs that are not already FKs
+        if existing_col.get('is_pk') and not existing_col.get('is_fk'):
+            if _is_name_match(existing_col['name'], ref_name):
+                pk_col_name = _get_pk_col_name(referenced_class)
+                existing_col['is_fk'] = True
+                existing_col['references_table'] = referenced_class['table_name']
+                existing_col['references_pk'] = pk_col_name
+                existing_col['on_delete'] = on_delete
+                
+                warnings_list.append(
+                    f"[INFO] '{target_class['table_name']}': Reused manual PK '{existing_col['name']}' "
+                    f"as Foreign Key to '{referenced_class['table_name']}'."
+                )
+                return
 
     # --- COMPOSITE PK PATH ---
     pk_cols = _get_pk_cols(referenced_class)
@@ -282,14 +309,11 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
                     if col.get('is_pk') and not col.get('references_table')]
     has_user_pk = bool(user_pk_cols)
 
-    # --------------------------------------------------------------------------
     # [USER PK AS FK + NAME MATCHING]
-    # When the user defined exactly 2 pk_ columns in the association class,
-    # treat them as FK references. Uses name matching first (checks if the
-    # class table name is a substring of the pk_ column name), falling back
-    # to positional order with a warning if names are ambiguous.
+    # When the user defined 2 OR MORE pk_ columns in the association class,
+    # treat the matched ones as FK references. 
     # --------------------------------------------------------------------------
-    if len(user_pk_cols) == 2:
+    if len(user_pk_cols) >= 2:
         src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
