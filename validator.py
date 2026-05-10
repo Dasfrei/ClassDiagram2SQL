@@ -411,11 +411,10 @@ def validate_model(classes_dict, relationships_list):
                        if str(col.get('name', '')).upper().startswith('PK_')]
 
         if len(pk_prefixed) > 1:
-            # [USER-DEFINED COMPOSITE PK SUPPORT]
-            # Block composite pk_ only when the class is a subclass — because the
-            # child already inherits a PK from its parent, and a second user-defined
-            # pk_ would create a hybrid composite PK that breaks FK propagation.
-            # For non-subclasses, multiple pk_ columns form a legitimate composite PK.
+            # Allow composite pk_ on non-subclass tables (user-defined composite PK).
+            # Only block when the class is a subclass — because the child already
+            # inherits a PK from its parent, and a second user-defined pk_ would
+            # create a hybrid composite PK that breaks FK propagation (DD08).
             if node_id in subclass_ids:
                 cols_str = ', '.join(str(c['name']) for c in pk_prefixed)
                 raise ValueError(Msg.ERR_MULTIPLE_PKS.format(

@@ -35,6 +35,41 @@ def _get_pk_cols(class_data):
     """
     return [c for c in class_data.get('columns', []) if c.get('is_pk')]
 
+def _match_pk_cols_to_classes(user_pk_cols, source_class, target_class):
+    """
+    [NAME MATCHING] Attempts to map each user-defined pk_ column to either the
+    source or target class by checking if the class table name is a substring
+    of the pk_ column name (case-insensitive).
+
+    Returns (src_col, tgt_col, matched_by_name):
+      - matched_by_name=True  → unambiguous name match found for all columns
+      - matched_by_name=False → fell back to positional order (first→src, second→tgt)
+
+    Works for exactly 2 pk_ columns. For N>2, returns positional fallback.
+    """
+    if len(user_pk_cols) != 2:
+        return user_pk_cols[0], user_pk_cols[1] if len(user_pk_cols) > 1 else None, False
+
+    s_name = source_class['table_name'].lower()
+    t_name = target_class['table_name'].lower()
+
+    assignments = {}
+    for pk_col in user_pk_cols:
+        col_lower = pk_col['name'].lower()
+        src_match = s_name in col_lower
+        tgt_match = t_name in col_lower
+        if src_match and not tgt_match:
+            assignments['source'] = pk_col
+        elif tgt_match and not src_match:
+            assignments['target'] = pk_col
+        # If both or neither match, fall through to positional
+
+    if 'source' in assignments and 'target' in assignments:
+        return assignments['source'], assignments['target'], True
+
+    # Fallback: positional order
+    return user_pk_cols[0], user_pk_cols[1], False
+
 def _is_many(card):
     """
     Returns True if a cardinality string represents the 'many' side of a relationship.
@@ -228,9 +263,6 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     If the class has no PK, the FKs become a composite PK. If it does, they remain standard FKs.
     [COMPOSITE FK SUPPORT] When source or target has a composite PK, injects N FK columns
     per side tagged with a shared fk_group so sql_generator emits a multi-column constraint.
-    [USER PK AS FK SUPPORT] When the association class has exactly 2 user-defined pk_ columns,
-    they are treated as FK references (first pk_ → source, second pk_ → target) instead of
-    injecting duplicate FK columns. A warning is emitted to document the assumed order.
     """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
@@ -244,42 +276,49 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
 
-    # Detect whether the association class already has user-defined PK columns.
-    # Exclude columns that already have references_table set — those are FK columns
-    # that were injected by a previous transform call (e.g. Pass 3 re-processing),
-    # not user-defined pk_ attributes from the original diagram.
+    # Detect user-defined PK columns — exclude already-injected FK columns
+    # (those already have references_table set from a previous transform call)
     user_pk_cols = [col for col in assoc_class['columns']
                     if col.get('is_pk') and not col.get('references_table')]
     has_user_pk = bool(user_pk_cols)
 
     # --------------------------------------------------------------------------
-    # [USER PK AS FK] When the user defined exactly 2 pk_ columns in the
-    # association class, treat them as FK references to source and target
-    # rather than injecting separate FK columns. This avoids duplicate columns
-    # (pk_A + FK_A_X) and invalid multi-reference FK constraints.
-    # Convention: first pk_ → source class, second pk_ → target class.
-    # A warning documents this assumed order for the user to verify.
+    # [USER PK AS FK + NAME MATCHING]
+    # When the user defined exactly 2 pk_ columns in the association class,
+    # treat them as FK references. Uses name matching first (checks if the
+    # class table name is a substring of the pk_ column name), falling back
+    # to positional order with a warning if names are ambiguous.
     # --------------------------------------------------------------------------
     if len(user_pk_cols) == 2:
+        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
+            user_pk_cols, source_class, target_class
+        )
         s_pk_col = _get_pk_col_name(source_class)
         t_pk_col = _get_pk_col_name(target_class)
 
-        user_pk_cols[0]['is_fk'] = True
-        user_pk_cols[0]['references_table'] = source_class['table_name']
-        user_pk_cols[0]['references_pk']    = s_pk_col
+        src_pk_col['is_fk'] = True
+        src_pk_col['references_table'] = source_class['table_name']
+        src_pk_col['references_pk']    = s_pk_col
 
-        user_pk_cols[1]['is_fk'] = True
-        user_pk_cols[1]['references_table'] = target_class['table_name']
-        user_pk_cols[1]['references_pk']    = t_pk_col
+        tgt_pk_col['is_fk'] = True
+        tgt_pk_col['references_table'] = target_class['table_name']
+        tgt_pk_col['references_pk']    = t_pk_col
 
-        warnings_list.append(
-            f"[INFO] '{a_name}': user-defined composite PK detected in association class. "
-            f"Assumed order: '{user_pk_cols[0]['name']}' → {s_name}({s_pk_col}), "
-            f"'{user_pk_cols[1]['name']}' → {t_name}({t_pk_col}). "
-            f"Verify column order matches the diagram."
-        )
+        if matched_by_name:
+            warnings_list.append(
+                f"[INFO] '{a_name}': user-defined composite PK matched by column name. "
+                f"'{src_pk_col['name']}' → {s_name}({s_pk_col}), "
+                f"'{tgt_pk_col['name']}' → {t_name}({t_pk_col})."
+            )
+        else:
+            warnings_list.append(
+                f"[WARN] '{a_name}': composite PK column names did not match table names "
+                f"unambiguously — fell back to positional order: "
+                f"'{src_pk_col['name']}' → {s_name}({s_pk_col}), "
+                f"'{tgt_pk_col['name']}' → {t_name}({t_pk_col}). "
+                f"Verify column order matches the diagram."
+            )
 
-        # Remove surrogate if one was injected before this point
         assoc_class['columns'] = [
             col for col in assoc_class['columns']
             if col['name'] != f"{a_name}_ID"
@@ -353,6 +392,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
             "references_pk": t_pk_col,
             "is_pk": not has_user_pk
         })
+
     # STRICT ASSOCIATION CLASS: Deletes the auto-generated ID (surrogate injection)
     # ONLY if the user hasn't defined a natural PK.
     assoc_class['columns'] = [
@@ -693,12 +733,11 @@ def apply_relational_rules(classes_dict, relationships_list):
         if len(s_pk_cols) <= 1 and len(t_pk_cols) <= 1:
             continue  # Nothing to fix — both sides are single-PK
 
-        # Detect stale single-column FKs that need replacing.
-        # Only flag FKs that point to the COMPOSITE-PK side without a fk_group.
-        # FKs pointing to the single-PK side are correct and must NOT be removed.
         s_name = src_class['table_name'].upper()
         t_name = tgt_class['table_name'].upper()
 
+        # Only flag FKs pointing to the COMPOSITE-PK side without fk_group.
+        # FKs pointing to the single-PK side are correct — do NOT remove them.
         composite_side_names = set()
         if len(s_pk_cols) > 1: composite_side_names.add(s_name)
         if len(t_pk_cols) > 1: composite_side_names.add(t_name)
