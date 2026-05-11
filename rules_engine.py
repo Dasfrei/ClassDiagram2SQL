@@ -368,14 +368,16 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     has_user_pk = bool(user_pk_cols)
 
     # [USER PK AS FK + NAME MATCHING]
-    # When the user defined 2 OR MORE pk_ columns in the association class,
-    # treat the matched ones as FK references. 
-    # --------------------------------------------------------------------------
+    # When the user defined 2 OR MORE pk_ columns in the association class.
     if len(user_pk_cols) >= 2:
-        # Map the user-defined PK columns to the source and target classes
-        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
+        # 1. Obter o mapeamento correto (sem esmagar variáveis)
+        assignments, ambiguous_cols, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
+        
+        # 2. Extrair as colunas corretas baseadas no mapeamento (com fallback posicional)
+        src_pk_col = next((c for c in user_pk_cols if assignments.get(c['name']) == 'source'), user_pk_cols[0])
+        tgt_pk_col = next((c for c in user_pk_cols if assignments.get(c['name']) == 'target'), user_pk_cols[1])
         
         # Retrieve the primary key column lists from the source and target classes
         s_pk_cols = _get_pk_cols(source_class)
