@@ -118,6 +118,8 @@ class Msg:
         "-> Did you forget to draw a relationship or did you add an extra unnecessary 'pk_' attribute?"
     )
 
+
+
     # Warnings for excessive but technically valid values
     WARN_EXCESSIVE_STRING_LENGTH = (
         "[Type Warning] Attribute '{attr}' in '{name}' has type '{type}' with length {length}.\n"
@@ -185,6 +187,10 @@ class Msg:
     
     WARN_ASSOC_POSITIONAL = "[WARN] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
+    INFO_BOUML_STEREOTYPE_PK = (
+        "[INFO] '{table}': PK column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
+        "Consider using gxmi pk prefix = yes for explicit pk_ convention."
+    )
 
 # ==============================================================================
 # TYPE VALIDATION FUNCTIONS
