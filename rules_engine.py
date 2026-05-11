@@ -372,53 +372,60 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     # treat the matched ones as FK references. 
     # --------------------------------------------------------------------------
     if len(user_pk_cols) >= 2:
-        # Assumindo que a tua função agora devolve listas devido ao teu fix de chaves compostas:
-        src_pk_cols, tgt_pk_cols, matched_by_name = _match_pk_cols_to_classes(
+        # Map the user-defined PK columns to the source and target classes
+        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
-        s_pk_cols = _get_pk_cols(source_class) # Usar o teu novo método plural!
+        
+        # Retrieve the primary key column lists from the source and target classes
+        s_pk_cols = _get_pk_cols(source_class)
         t_pk_cols = _get_pk_cols(target_class)
 
-        # 1. Iterar sobre a lista de chaves da Source
-        # (Se for apenas 1 chave, o ciclo corre 1 vez normalmente)
-        for col in src_pk_cols:
-            col['is_fk'] = True
-            col['references_table'] = source_class['table_name']
-            col['references_pk']    = s_pk_cols
+        # Safely extract the primary key names from the lists for reference assignment
+        s_pk_name = s_pk_cols[0]['name'] if s_pk_cols else 'unknown'
+        t_pk_name = t_pk_cols[0]['name'] if t_pk_cols else 'unknown'
 
-        # 2. Iterar sobre a lista de chaves da Target
-        for col in tgt_pk_cols:
-            col['is_fk'] = True
-            col['references_table'] = target_class['table_name']
-            col['references_pk']    = t_pk_cols
+        # Assign foreign key properties directly to the matched dictionary objects
+        src_pk_col['is_fk'] = True
+        src_pk_col['references_table'] = source_class['table_name']
+        src_pk_col['references_pk']    = s_pk_name
+
+        tgt_pk_col['is_fk'] = True
+        tgt_pk_col['references_table'] = target_class['table_name']
+        tgt_pk_col['references_pk']    = t_pk_name
 
         # --- AMBIGUITY AND FALLBACK HANDLING ---
         if matched_by_name:
+            # Log successful name-based matching
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
                 table=a_name, 
-                col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
-                col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
+                col1=src_pk_col['name'], t1=s_name, pk1=s_pk_name,
+                col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_name
             ))
         else:
             if len(user_pk_cols) > 2:
+                # Throw an error if 3 or more PKs exist and name mapping failed
                 unmapped_cols = ", ".join([c['name'] for c in user_pk_cols])
                 raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(
                     table=a_name, 
                     cols=unmapped_cols
                 ))
             elif s_name == t_name:
+                # Log self-referencing relationship fallback
                 warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
                     table=a_name, 
-                    col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
-                    col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
+                    col1=src_pk_col['name'], t1=s_name, pk1=s_pk_name,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_name
                 ))
             else:
+                # Log standard binary positional fallback
                 warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
                     table=a_name, 
-                    col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
-                    col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
+                    col1=src_pk_col['name'], t1=s_name, pk1=s_pk_name,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_name
                 ))
 
+        # Remove the automatically generated surrogate ID column
         assoc_class['columns'] = [
             col for col in assoc_class['columns']
             if col['name'] != f"{a_name}_ID"
