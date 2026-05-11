@@ -21,7 +21,11 @@ class Msg:
         "Modeling Error: Swapped Role and Cardinality fields detected between '{src}' and '{tgt}'.\n"
         "-> Cardinalities (e.g., '1', '*') go in the Cardinality fields; role names go in the Role fields."
     )
-    ERR_DANGLING_REL = "Modeling Error: A '{rel_type}' line (ID: {edge_id}) is floating and not connected to a class at both ends."
+    ERR_DANGLING_REL = (
+        "Modeling Error: A '{rel_type}' line is floating and not connected at both ends.\n"
+        "-> It is partially attached to: '{node_name}'.\n"
+        "-> Fix: Connect it properly to complete the relationship."
+    )
 
     ERR_CONFLICTING_PK = (
     "Modeling Error: Class '{name}' has a conflicting Primary Key.\n"
@@ -509,9 +513,17 @@ def validate_model(classes_dict, relationships_list):
         tgt_name = classes_dict.get(tgt_id, {}).get('table_name', 'Unknown')
 
         if not src_id or not tgt_id:
+            # Identify which end is connected and get the name of the connected node for a clearer error message
+            connected_node_id = src_id if src_id else tgt_id
+            node_name = "Completely Floating Element"
+            
+            # Finding the name of the connected node/class if one end is connected
+            if connected_node_id in classes_dict:
+                node_name = classes_dict[connected_node_id].get('table_name', 'Unknown Class')
+            
             raise ValueError(Msg.ERR_DANGLING_REL.format(
                 rel_type=rel_type, 
-                edge_id=rel.get('edge_id', 'Unknown')
+                node_name=node_name
             ))
         
         connected_nodes.add(src_id)
