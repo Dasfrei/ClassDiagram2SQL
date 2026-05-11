@@ -372,68 +372,50 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     # treat the matched ones as FK references. 
     # --------------------------------------------------------------------------
     if len(user_pk_cols) >= 2:
-        assignments, ambiguous_cols, matched_by_name = _match_pk_cols_to_classes(
+        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
-
-        # N-ary with ambiguous names → fatal error
-        if not matched_by_name and len(user_pk_cols) > 2:
-            raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(
-                table=a_name,
-                cols=', '.join(ambiguous_cols)
-            ))
-
-        # Register FK references on matched columns
         s_pk_col = _get_pk_col_name(source_class)
         t_pk_col = _get_pk_col_name(target_class)
 
-        for pk_col in user_pk_cols:
-            side = assignments.get(pk_col['name'])
-            if side == 'source':
-                pk_col['is_fk'] = True
-                pk_col['references_table'] = source_class['table_name']
-                pk_col['references_pk']    = s_pk_col
-            elif side == 'target':
-                pk_col['is_fk'] = True
-                pk_col['references_table'] = target_class['table_name']
-                pk_col['references_pk']    = t_pk_col
-            # unmatched cols remain as user-defined PK only (no FK)
+        src_pk_col['is_fk'] = True
+        src_pk_col['references_table'] = source_class['table_name']
+        src_pk_col['references_pk']    = s_pk_col
 
+        tgt_pk_col['is_fk'] = True
+        tgt_pk_col['references_table'] = target_class['table_name']
+        tgt_pk_col['references_pk']    = t_pk_col
+
+        # --- AMBIGUITY AND FALLBACK HANDLING ---
         if matched_by_name:
+            # SUCCESS! We found the 2 main keys perfectly matching the dashed line.
+            # Any remaining PKs (like pk_perfil) remain intact and will be 
+            # picked up later by inject_foreign_key (or caught by the Final Sweep).
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
-                table=a_name,
-                details=', '.join(
-                    f"'{c['name']}' → {assignments.get(c['name'],'?').upper()}"
-                    for c in user_pk_cols
-                )
-            ))
-        elif s_name == t_name:
-            # Self-referencing: positional fallback is safe (same table both sides)
-            if len(user_pk_cols) >= 2:
-                user_pk_cols[0]['is_fk'] = True
-                user_pk_cols[0]['references_table'] = source_class['table_name']
-                user_pk_cols[0]['references_pk']    = s_pk_col
-                user_pk_cols[1]['is_fk'] = True
-                user_pk_cols[1]['references_table'] = target_class['table_name']
-                user_pk_cols[1]['references_pk']    = t_pk_col
-            warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
-                table=a_name, t1=s_name
+                table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
             ))
         else:
-            # Binary: positional fallback with WARN — specific about why
-            if len(user_pk_cols) >= 2:
-                user_pk_cols[0]['is_fk'] = True
-                user_pk_cols[0]['references_table'] = source_class['table_name']
-                user_pk_cols[0]['references_pk']    = s_pk_col
-                user_pk_cols[1]['is_fk'] = True
-                user_pk_cols[1]['references_table'] = target_class['table_name']
-                user_pk_cols[1]['references_pk']    = t_pk_col
-            warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
-                table=a_name,
-                cols='; '.join(ambiguous_cols),
-                col1=user_pk_cols[0]['name'], t1=s_name,
-                col2=user_pk_cols[1]['name'] if len(user_pk_cols) > 1 else '?', t2=t_name
-            ))
+            # FAILURE: We couldn't confidently map the keys to Source and Target.
+            if len(user_pk_cols) > 2:
+                # Only throw the ambiguity error if we actually failed to match AND there are 3+.
+                unmapped_cols = ", ".join([col['name'] for col in user_pk_cols])
+                raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(
+                    table=a_name, 
+                    cols=unmapped_cols
+                ))
+            elif s_name == t_name:
+                # Safe Self-referencing fallback
+                warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
+                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                ))
+            else:
+                # Standard binary positional fallback
+                warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
+                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                ))
 
         assoc_class['columns'] = [
             col for col in assoc_class['columns']
@@ -900,5 +882,20 @@ def apply_relational_rules(classes_dict, relationships_list):
             warnings_list
         )
 
-    # Return BOTH the dictionary and the warnings
+    # Catch Dangling PKs in Association Classes
+    # After all relationships and lines have been processed, verify that no 
+    # manual 'pk_' attribute was left behind in an Association Class without 
+    # being converted into a Foreign Key.
+    for class_id, class_data in classes_dict.items():
+        if class_data.get('is_associative', False):
+            for col in class_data.get('columns', []):
+                # If it is a Primary Key but NOT a Foreign Key, it's an orphan!
+                if col.get('is_pk') and not col.get('is_fk'):
+                    raise ValueError(Msg.ERR_DANGLING_ASSOC_PK.format(
+                        table=class_data['table_name'],
+                        col=col['name']
+                    ))
+                    
     return classes_dict, warnings_list
+    # Return BOTH the dictionary and the warnings
+    
