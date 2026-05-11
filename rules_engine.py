@@ -40,40 +40,53 @@ def _is_name_match(col_name, table_name):
     [NAME MATCHING HELPER] Checks if a column name matches a table name.
     Allows substring matching (e.g. 'perfil' matches 'perfilacesso')
     but requires at least 3 characters to prevent greedy false positives.
+    [FIX] Excludes generic single-word names (id, cod, num, key, ref...)
+    that are too common to make meaningful matches — they always fall back
+    to positional order, preventing false positives like pk_id matching PRODUTO.
     """
-    c = col_name.lower().replace('pk_', '').replace('fk_', '')
+    GENERIC_NAMES = {'id', 'cod', 'num', 'key', 'ref', 'seq', 'nr', 'no'}
+    c = col_name.lower().replace('pk_', '').replace('fk_', '').strip('_')
     t = table_name.lower()
+    if c in GENERIC_NAMES: return False   # too generic — never name-match
     if c == t: return True
     if len(c) >= 3 and ((c in t) or (t in c)): return True
     return False
 
 def _match_pk_cols_to_classes(user_pk_cols, source_class, target_class):
     """
-    [NAME MATCHING] Attempts to map user-defined pk_ columns to either the
-    source or target class.
+    [NAME MATCHING] Maps user-defined pk_ columns to source or target class
+    by checking if the class table name is a substring of the pk_ column name.
+    Supports N >= 2 pk_ columns (N-ary association classes).
 
-    Returns (src_col, tgt_col, matched_by_name):
-      - matched_by_name=True  → unambiguous name match found for both classes
-      - matched_by_name=False → fell back to positional order
+    Returns (assignments, ambiguous_cols, matched_by_name):
+      assignments     : dict {col_name → 'source' | 'target'}
+      ambiguous_cols  : list of descriptive strings for unresolved columns
+      matched_by_name : True if all cols were resolved without ambiguity
     """
     s_name = source_class['table_name']
     t_name = target_class['table_name']
+    assignments    = {}
+    ambiguous_cols = []
 
-    assignments = {}
     for pk_col in user_pk_cols:
-        src_match = _is_name_match(pk_col['name'], s_name)
-        tgt_match = _is_name_match(pk_col['name'], t_name)
+        col_name  = pk_col['name']
+        src_match = _is_name_match(col_name, s_name)
+        tgt_match = _is_name_match(col_name, t_name)
 
-        if src_match and not tgt_match and 'source' not in assignments:
-            assignments['source'] = pk_col
-        elif tgt_match and not src_match and 'target' not in assignments:
-            assignments['target'] = pk_col
+        if src_match and not tgt_match:
+            assignments[col_name] = 'source'
+        elif tgt_match and not src_match:
+            assignments[col_name] = 'target'
+        elif src_match and tgt_match:
+            ambiguous_cols.append(
+                f"'{col_name}' (matches both {s_name.upper()} and {t_name.upper()})")
+        else:
+            ambiguous_cols.append(
+                f"'{col_name}' (matches neither {s_name.upper()} nor {t_name.upper()} "
+                f"— generic name or unrelated prefix?)")
 
-    if 'source' in assignments and 'target' in assignments:
-        return assignments['source'], assignments['target'], True
-
-    # Fallback: positional order
-    return user_pk_cols[0], user_pk_cols[1] if len(user_pk_cols) > 1 else user_pk_cols[0], False
+    matched_by_name = len(ambiguous_cols) == 0
+    return assignments, ambiguous_cols, matched_by_name
 
 def _is_many(card):
     """
@@ -222,49 +235,41 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
     """
     Creates an intermediate table for Many-to-Many (N:M) relationships.
     Handles self-referencing N:M tables cleanly.
+    [BUG 1 FIX] Supports composite PK on source or target: injects N FK columns
+    per side with fk_group so sql_generator emits a multi-column ALTER TABLE.
     """
     source_class = classes_dict.get(source_id)
     target_class = classes_dict.get(target_id)
     if not source_class or not target_class: return
-    
+
     s_name = source_class['table_name'].upper()
     t_name = target_class['table_name'].upper()
-    
+
     s_pk_type = _get_pk_type(source_class)
     t_pk_type = _get_pk_type(target_class)
-    # Resolve actual PK column names for FK column naming and audit references_pk.
-    s_pk_col = _get_pk_col_name(source_class)
-    t_pk_col = _get_pk_col_name(target_class)
-    
+    s_pk_col  = _get_pk_col_name(source_class)
+    t_pk_col  = _get_pk_col_name(target_class)
+    s_pk_cols = _get_pk_cols(source_class)
+    t_pk_cols = _get_pk_cols(target_class)
+
     # Handling self-referencing Many-to-Many
     if source_id == target_id:
         table_name = s_name
         clean_rel_name = rel_name.strip().replace(" ", "_").upper() if rel_name else s_name
         table_name = f"{table_name}_{clean_rel_name}"
-        # Use the real PK column name as suffix instead of hardcoded _ID,
-        # so FK_FRIEND_NIF is generated instead of FK_FRIEND_ID when PK is NIF.
         col1_base_name = role_start.upper() + f"_{s_name}_{s_pk_col}" if role_start else f"{s_name}_{s_pk_col}_1"
         col2_base_name = role_end.upper()   + f"_{s_name}_{s_pk_col}" if role_end else f"{s_name}_{s_pk_col}_2"
-        
         fk_name_1 = f"FK_{col1_base_name}"
         fk_name_2 = f"FK_{col2_base_name}"
-        
-    # Standard Many-to-Many
     else:
         table_name = f"{s_name}_{t_name}"
         if rel_name:
             clean_rel_name = rel_name.strip().replace(" ", "_").upper()
             table_name = f"{table_name}_{clean_rel_name}"
-            
         fk_name_1 = f"FK_{s_name}_{s_pk_col}"
         fk_name_2 = f"FK_{t_name}_{t_pk_col}"
 
     new_table_id = f"junction_{table_name}"
-
-    # Guard: if a user-defined class (or another junction table created earlier
-    # in the same pass) already uses this name, append _2, _3, … until unique.
-    # We derive existing names from classes_dict at the moment of insertion so
-    # that junction tables added earlier in the same pass are also included.
     existing_names = {v['table_name'].upper() for v in classes_dict.values()}
     base_table_name = table_name
     counter = 2
@@ -272,32 +277,68 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         table_name = f"{base_table_name}_{counter}"
         counter += 1
     new_table_id = f"junction_{table_name}"
-    
+
+    # Build junction columns — support composite PK on either side
+    junction_columns = []
+
+    if len(s_pk_cols) > 1:
+        group_id = f"fkg_{s_name}_{new_table_id}"
+        for pk_col in s_pk_cols:
+            pk_col_name = pk_col['name']
+            pk_raw_type = str(pk_col.get('type', 'integer')).lower()
+            pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
+            junction_columns.append({
+                "name": f"FK_{s_name}_{pk_col_name}",
+                "type": f"{pk_type} not null",
+                "is_fk": True,
+                "fk_group": group_id,
+                "references_table": source_class['table_name'],
+                "references_pk": pk_col_name,
+                "is_pk": True,
+                "on_delete": "restrict"
+            })
+    else:
+        junction_columns.append({
+            "name": fk_name_1,
+            "type": f"{s_pk_type} not null",
+            "is_fk": True,
+            "references_table": source_class['table_name'],
+            "references_pk": s_pk_col,
+            "is_pk": True,
+            "on_delete": "restrict"
+        })
+
+    if len(t_pk_cols) > 1:
+        group_id = f"fkg_{t_name}_{new_table_id}"
+        for pk_col in t_pk_cols:
+            pk_col_name = pk_col['name']
+            pk_raw_type = str(pk_col.get('type', 'integer')).lower()
+            pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
+            junction_columns.append({
+                "name": f"FK_{t_name}_{pk_col_name}",
+                "type": f"{pk_type} not null",
+                "is_fk": True,
+                "fk_group": group_id,
+                "references_table": target_class['table_name'],
+                "references_pk": pk_col_name,
+                "is_pk": True,
+                "on_delete": "restrict"
+            })
+    else:
+        junction_columns.append({
+            "name": fk_name_2,
+            "type": f"{t_pk_type} not null",
+            "is_fk": True,
+            "references_table": target_class['table_name'],
+            "references_pk": t_pk_col,
+            "is_pk": True,
+            "on_delete": "restrict"
+        })
+
     classes_dict[new_table_id] = {
         "table_name": table_name,
-        "columns": [
-            {
-                "name": fk_name_1,
-                "type": f"{s_pk_type} not null",
-                "is_fk": True,
-                "references_table": source_class['table_name'],
-                "references_pk": s_pk_col,
-                "is_pk": True,
-                "on_delete": "restrict"
-            },
-            {
-                "name": fk_name_2,
-                "type": f"{t_pk_type} not null",
-                "is_fk": True,
-                "references_table": target_class['table_name'],
-                "references_pk": t_pk_col,
-                "is_pk": True,
-                "on_delete": "restrict"
-            }
-        ]
+        "columns": junction_columns
     }
-    
-    # Log the creation of this intermediate table
     warnings_list.append(Msg.WARN_JUNCTION.format(table=table_name))
 
 def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id, warnings_list):
@@ -331,53 +372,74 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     # treat the matched ones as FK references. 
     # --------------------------------------------------------------------------
     if len(user_pk_cols) >= 2:
-        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
+        assignments, ambiguous_cols, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
+
+        # N-ary with ambiguous names → fatal error
+        if not matched_by_name and len(user_pk_cols) > 2:
+            raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(
+                table=a_name,
+                cols=', '.join(ambiguous_cols)
+            ))
+
+        # Register FK references on matched columns
         s_pk_col = _get_pk_col_name(source_class)
         t_pk_col = _get_pk_col_name(target_class)
 
-        src_pk_col['is_fk'] = True
-        src_pk_col['references_table'] = source_class['table_name']
-        src_pk_col['references_pk']    = s_pk_col
+        for pk_col in user_pk_cols:
+            side = assignments.get(pk_col['name'])
+            if side == 'source':
+                pk_col['is_fk'] = True
+                pk_col['references_table'] = source_class['table_name']
+                pk_col['references_pk']    = s_pk_col
+            elif side == 'target':
+                pk_col['is_fk'] = True
+                pk_col['references_table'] = target_class['table_name']
+                pk_col['references_pk']    = t_pk_col
+            # unmatched cols remain as user-defined PK only (no FK)
 
-        tgt_pk_col['is_fk'] = True
-        tgt_pk_col['references_table'] = target_class['table_name']
-        tgt_pk_col['references_pk']    = t_pk_col
-
-        # --- EDGE CASES 2 & 3: HANDLING FALLBACKS AND AMBIGUITY ---
         if matched_by_name:
-            # Perfect match based on attribute names
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
-                table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                table=a_name,
+                details=', '.join(
+                    f"'{c['name']}' → {assignments.get(c['name'],'?').upper()}"
+                    for c in user_pk_cols
+                )
+            ))
+        elif s_name == t_name:
+            # Self-referencing: positional fallback is safe (same table both sides)
+            if len(user_pk_cols) >= 2:
+                user_pk_cols[0]['is_fk'] = True
+                user_pk_cols[0]['references_table'] = source_class['table_name']
+                user_pk_cols[0]['references_pk']    = s_pk_col
+                user_pk_cols[1]['is_fk'] = True
+                user_pk_cols[1]['references_table'] = target_class['table_name']
+                user_pk_cols[1]['references_pk']    = t_pk_col
+            warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
+                table=a_name, t1=s_name
             ))
         else:
-            if len(user_pk_cols) > 2:
-                # EDGE CASE 2: Ambiguous N-ary Associations are fatal
-                # We cannot safely guess 3+ connections positionally.
-                raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(table=a_name))
-            
-            elif s_name == t_name:
-                # EDGE CASE 3: Self-Referencing Association Class
-                # Positional fallback is 100% safe here because both point to the same table.
-                warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
-                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
-                ))
-            
-            else:
-                # Standard binary association fallback (Safe, but warn the user to check)
-                warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
-                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
-                ))
+            # Binary: positional fallback with WARN — specific about why
+            if len(user_pk_cols) >= 2:
+                user_pk_cols[0]['is_fk'] = True
+                user_pk_cols[0]['references_table'] = source_class['table_name']
+                user_pk_cols[0]['references_pk']    = s_pk_col
+                user_pk_cols[1]['is_fk'] = True
+                user_pk_cols[1]['references_table'] = target_class['table_name']
+                user_pk_cols[1]['references_pk']    = t_pk_col
+            warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
+                table=a_name,
+                cols='; '.join(ambiguous_cols),
+                col1=user_pk_cols[0]['name'], t1=s_name,
+                col2=user_pk_cols[1]['name'] if len(user_pk_cols) > 1 else '?', t2=t_name
+            ))
 
         assoc_class['columns'] = [
             col for col in assoc_class['columns']
             if col['name'] != f"{a_name}_ID"
         ]
-        return  # Do NOT inject duplicate FK columns
+        return
 
     # --------------------------------------------------------------------------
     # Standard path: no user pk_ (or 1 pk_) — inject FK columns as usual

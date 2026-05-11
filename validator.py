@@ -171,13 +171,34 @@ class Msg:
     
     INFO_MODEL_MERGE = "[Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
 
+    # Association class PK matching messages
+    ERR_ASSOC_AMBIGUOUS_NARY = (
+        "Modeling Error: Ambiguous PKs in N-ary Association Class '{table}'.\n"
+        "-> You defined 3 or more pk_ attributes, but their names could not be matched "
+        "unambiguously to the connected classes:\n"
+        "->   {cols}\n"
+        "-> Fix: name each pk_ attribute to include the connected table name "
+        "(e.g. pk_utilizador, pk_projeto, pk_perfil)."
+    )
+    INFO_ASSOC_MATCH = (
+        "[INFO] '{table}': composite PK matched by column name — {details}."
+    )
+    INFO_ASSOC_SELF_REF = (
+        "[INFO] '{table}': self-referencing association class detected. "
+        "Positional order applied (both sides reference {t1})."
+    )
+    WARN_ASSOC_POSITIONAL = (
+        "[WARN] '{table}': composite PK column names could not be matched unambiguously "
+        "to the connected tables — {cols}. "
+        "Fell back to positional order: '{col1}' → {t1}, '{col2}' → {t2}. "
+        "Verify the column order matches your diagram."
+    )
+    INFO_BOUML_STEREOTYPE_PK = (
+        "[INFO] '{table}': PK column '{col}' detected via BOUML primary key stereotype "
+        "(gxmi pk prefix = no). Consider enabling gxmi pk prefix = yes for explicit pk_ convention."
+    )
+
     INFO_PK_REUSED = "[INFO] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
-    
-    INFO_ASSOC_MATCH = "[INFO] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
-    
-    INFO_ASSOC_SELF_REF = "[INFO] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
-    
-    WARN_ASSOC_POSITIONAL = "[WARN] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
 
 # ==============================================================================
@@ -445,6 +466,17 @@ def validate_model(classes_dict, relationships_list):
                 raise ValueError(Msg.ERR_MULTIPLE_PKS.format(
                     name=c_name, count=len(pk_prefixed), cols=cols_str
                 ))
+
+        # [BUG 3 FIX] Block subclass with ANY user-defined pk_ attribute.
+        # A subclass inherits the PK of its parent — adding a pk_ creates an
+        # irreconcilable conflict (hybrid PK) that produces invalid SQL silently.
+        # Catching this early in the validator gives a clear, actionable message.
+        if len(pk_prefixed) >= 1 and node_id in subclass_ids:
+            raise ValueError(Msg.ERR_CONFLICTING_PK.format(
+                name=c_name,
+                inherited='(inherited from parent)',
+                user_col=pk_prefixed[0]['name'].lower()
+            ))
 
         for pk_col in pk_prefixed:
             suffix = str(pk_col['name'])[3:]

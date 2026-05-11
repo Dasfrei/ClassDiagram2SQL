@@ -113,6 +113,13 @@ def parse_simple(file_path):
                                                 and stereo.attrib.get('name', '').lower() == 'primary key'):
                                             if not col_clean.startswith('pk_') and not col_clean.upper().startswith('PK_'):
                                                 col_clean = f"pk_{col_clean}"
+                                                # [LACUNA 4] Inform user that PK was inferred from stereotype
+                                                warnings_list.append(
+                                                    Msg.INFO_BOUML_STEREOTYPE_PK.format(
+                                                        table=table_name,
+                                                        col=col_clean
+                                                    )
+                                                )
                                             break
                         
                         # Handle duplicate attributes
