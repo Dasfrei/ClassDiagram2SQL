@@ -370,12 +370,14 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     # [USER PK AS FK + NAME MATCHING]
     # When the user defined 2 OR MORE pk_ columns in the association class.
     if len(user_pk_cols) >= 2:
-        # 1. Obter o mapeamento correto (sem esmagar variáveis)
         assignments, ambiguous_cols, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
         
-        # 2. Extrair as colunas corretas baseadas no mapeamento (com fallback posicional)
+        # [NOVO] A N-ária tem sucesso se mapearmos perfeitamente a Source e a Target.
+        # Se sobrarem chaves (ex: pk_perfil), não faz mal, serão processadas mais tarde.
+        is_nary_success = ('source' in assignments.values()) and ('target' in assignments.values())
+        
         src_pk_col = next((c for c in user_pk_cols if assignments.get(c['name']) == 'source'), user_pk_cols[0])
         tgt_pk_col = next((c for c in user_pk_cols if assignments.get(c['name']) == 'target'), user_pk_cols[1])
         
@@ -397,7 +399,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         tgt_pk_col['references_pk']    = t_pk_name
 
         # --- AMBIGUITY AND FALLBACK HANDLING ---
-        if matched_by_name:
+        if is_nary_success:  # <-- Usamos a nova flag mais inteligente aqui!
             # Log successful name-based matching
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
                 table=a_name, 
@@ -433,7 +435,6 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
             if col['name'] != f"{a_name}_ID"
         ]
         return
-
     # --------------------------------------------------------------------------
     # Standard path: no user pk_ (or 1 pk_) — inject FK columns as usual
     # --------------------------------------------------------------------------
