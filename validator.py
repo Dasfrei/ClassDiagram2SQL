@@ -29,7 +29,20 @@ class Msg:
     "-> Your pk_ attribute: {user_col}\n"
     "A class can only have one PK. This blocks all Foreign Keys pointing to '{name}'.\n"
     "-> Fix: Remove 'pk_{user_col}' from '{name}' and let it inherit the PK from the parent class."
-)
+    )
+
+    ERR_FK_TYPE_MISMATCH = (
+        "Modeling Error: Type mismatch in Association Class '{table}'.\n"
+        "-> Your attribute '{col}' is typed as '{user_type}'.\n"
+        "-> But it references '{ref_table}', which has a Primary Key of type '{ref_type}'.\n"
+        "-> Fix: Foreign Keys must have the exact same data type as the Primary Key they reference."
+    )
+    
+    ERR_ASSOC_AMBIGUOUS_NARY = (
+        "Modeling Error: Ambiguous PKs in N-ary Association Class '{table}'.\n"
+        "-> You defined 3 or more 'pk_' attributes, but their names do not match the target tables.\n"
+        "-> Fix: Rename your attributes to include the target table names (e.g., 'pk_utilizador' for table 'UTILIZADOR')."
+    )
     
     ERR_UNSUPPORTED_REL = (
         "Modeling Error: Unsupported relationship '{rel_type}' between '{src}' and '{tgt}'.\n"
@@ -45,7 +58,7 @@ class Msg:
         "-> Add a role name to each line, or remove the duplicates."
     )
 
-    # ============== NEW: TYPE PARAMETER VALIDATION ERRORS ==============
+    #  TYPE PARAMETER VALIDATION ERRORS ==============
     
     # String type errors (VARCHAR, CHAR, NVARCHAR, STRING, VARBINARY)
     ERR_STRING_ZERO_LENGTH = (
@@ -153,6 +166,14 @@ class Msg:
     )
     
     INFO_MODEL_MERGE = "[Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
+
+    INFO_PK_REUSED = "[INFO] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
+    
+    INFO_ASSOC_MATCH = "[INFO] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    
+    INFO_ASSOC_SELF_REF = "[INFO] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    
+    WARN_ASSOC_POSITIONAL = "[WARN] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
 
 # ==============================================================================

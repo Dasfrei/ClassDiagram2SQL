@@ -132,15 +132,34 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
         if existing_col.get('is_pk') and not existing_col.get('is_fk'):
             if _is_name_match(existing_col['name'], ref_name):
                 pk_col_name = _get_pk_col_name(referenced_class)
+                pk_type = _get_pk_type(referenced_class)
+                
+                # --- EDGE CASE 1: STRICT TYPE MATCHING ---
+                # Check if the user's manual PK type matches the referenced PK type.
+                # If not, throw a fatal error to prevent invalid SQL generation.
+                user_raw_type = str(existing_col.get('type', 'varchar(255)')).lower()
+                user_clean_type = user_raw_type.replace(' not null', '').replace(' null', '').strip()
+                
+                if pk_type not in user_clean_type and user_clean_type not in pk_type:
+                    raise ValueError(Msg.ERR_FK_TYPE_MISMATCH.format(
+                        table=target_class['table_name'],
+                        col=existing_col['name'],
+                        user_type=user_clean_type,
+                        ref_table=referenced_class['table_name'],
+                        ref_type=pk_type
+                    ))
+                
+                # Transform the existing manual PK into an active FK
                 existing_col['is_fk'] = True
                 existing_col['references_table'] = referenced_class['table_name']
                 existing_col['references_pk'] = pk_col_name
                 existing_col['on_delete'] = on_delete
                 
-                warnings_list.append(
-                    f"[INFO] '{target_class['table_name']}': Reused manual PK '{existing_col['name']}' "
-                    f"as Foreign Key to '{referenced_class['table_name']}'."
-                )
+                warnings_list.append(Msg.INFO_PK_REUSED.format(
+                    table=target_class['table_name'], 
+                    col=existing_col['name'], 
+                    ref_table=referenced_class['table_name']
+                ))
                 return
 
     # --- COMPOSITE PK PATH ---
@@ -170,7 +189,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
             })
         return
 
-    # --- SINGLE PK PATH (unchanged) ---
+    # --- SINGLE PK PATH ---
     pk_col = _get_pk_col_name(referenced_class)
 
     # --------------------------------------------------------------------------
@@ -182,9 +201,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     else:
         raw_fk_name = f"FK_{ref_name}_{pk_col}"
 
-    # --- Universal Anti-Collision Logic ---
     fk_name = _get_safe_column_name(target_class, raw_fk_name, warnings_list)
-    # --------------------------------------------------------------------------
 
     pk_type = _get_pk_type(referenced_class)
 
@@ -328,20 +345,33 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         tgt_pk_col['references_table'] = target_class['table_name']
         tgt_pk_col['references_pk']    = t_pk_col
 
+        # --- EDGE CASES 2 & 3: HANDLING FALLBACKS AND AMBIGUITY ---
         if matched_by_name:
-            warnings_list.append(
-                f"[INFO] '{a_name}': user-defined composite PK matched by column name. "
-                f"'{src_pk_col['name']}' → {s_name}({s_pk_col}), "
-                f"'{tgt_pk_col['name']}' → {t_name}({t_pk_col})."
-            )
+            # Perfect match based on attribute names
+            warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
+                table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+            ))
         else:
-            warnings_list.append(
-                f"[WARN] '{a_name}': composite PK column names did not match table names "
-                f"unambiguously — fell back to positional order: "
-                f"'{src_pk_col['name']}' → {s_name}({s_pk_col}), "
-                f"'{tgt_pk_col['name']}' → {t_name}({t_pk_col}). "
-                f"Verify column order matches the diagram."
-            )
+            if len(user_pk_cols) > 2:
+                # EDGE CASE 2: Ambiguous N-ary Associations are fatal
+                # We cannot safely guess 3+ connections positionally.
+                raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(table=a_name))
+            
+            elif s_name == t_name:
+                # EDGE CASE 3: Self-Referencing Association Class
+                # Positional fallback is 100% safe here because both point to the same table.
+                warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
+                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                ))
+            
+            else:
+                # Standard binary association fallback (Safe, but warn the user to check)
+                warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
+                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
+                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                ))
 
         assoc_class['columns'] = [
             col for col in assoc_class['columns']
