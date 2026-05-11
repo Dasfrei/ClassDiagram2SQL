@@ -372,49 +372,51 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
     # treat the matched ones as FK references. 
     # --------------------------------------------------------------------------
     if len(user_pk_cols) >= 2:
-        src_pk_col, tgt_pk_col, matched_by_name = _match_pk_cols_to_classes(
+        # Assumindo que a tua função agora devolve listas devido ao teu fix de chaves compostas:
+        src_pk_cols, tgt_pk_cols, matched_by_name = _match_pk_cols_to_classes(
             user_pk_cols, source_class, target_class
         )
-        s_pk_col = _get_pk_col_name(source_class)
-        t_pk_col = _get_pk_col_name(target_class)
+        s_pk_cols = _get_pk_cols(source_class) # Usar o teu novo método plural!
+        t_pk_cols = _get_pk_cols(target_class)
 
-        src_pk_col['is_fk'] = True
-        src_pk_col['references_table'] = source_class['table_name']
-        src_pk_col['references_pk']    = s_pk_col
+        # 1. Iterar sobre a lista de chaves da Source
+        # (Se for apenas 1 chave, o ciclo corre 1 vez normalmente)
+        for col in src_pk_cols:
+            col['is_fk'] = True
+            col['references_table'] = source_class['table_name']
+            col['references_pk']    = s_pk_cols
 
-        tgt_pk_col['is_fk'] = True
-        tgt_pk_col['references_table'] = target_class['table_name']
-        tgt_pk_col['references_pk']    = t_pk_col
+        # 2. Iterar sobre a lista de chaves da Target
+        for col in tgt_pk_cols:
+            col['is_fk'] = True
+            col['references_table'] = target_class['table_name']
+            col['references_pk']    = t_pk_cols
 
         # --- AMBIGUITY AND FALLBACK HANDLING ---
         if matched_by_name:
-            # SUCCESS! We found the 2 main keys perfectly matching the dashed line.
-            # Any remaining PKs (like pk_perfil) remain intact and will be 
-            # picked up later by inject_foreign_key (or caught by the Final Sweep).
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
-                table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                table=a_name, 
+                col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
+                col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
             ))
         else:
-            # FAILURE: We couldn't confidently map the keys to Source and Target.
             if len(user_pk_cols) > 2:
-                # Only throw the ambiguity error if we actually failed to match AND there are 3+.
-                unmapped_cols = ", ".join([col['name'] for col in user_pk_cols])
+                unmapped_cols = ", ".join([c['name'] for c in user_pk_cols])
                 raise ValueError(Msg.ERR_ASSOC_AMBIGUOUS_NARY.format(
                     table=a_name, 
                     cols=unmapped_cols
                 ))
             elif s_name == t_name:
-                # Safe Self-referencing fallback
                 warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
-                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                    table=a_name, 
+                    col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
+                    col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
                 ))
             else:
-                # Standard binary positional fallback
                 warnings_list.append(Msg.WARN_ASSOC_POSITIONAL.format(
-                    table=a_name, col1=src_pk_col['name'], t1=s_name, pk1=s_pk_col,
-                    col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_col
+                    table=a_name, 
+                    col1=src_pk_cols[0]['name'], t1=s_name, pk1=s_pk_cols[0]['name'],
+                    col2=tgt_pk_cols[0]['name'], t2=t_name, pk2=t_pk_cols[0]['name']
                 ))
 
         assoc_class['columns'] = [
