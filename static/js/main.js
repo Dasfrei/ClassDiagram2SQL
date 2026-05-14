@@ -92,11 +92,14 @@ document.addEventListener("DOMContentLoaded", function () {
                     auditCountBadge.classList.remove("d-none");
 
                     // 1. Parse all warnings and assign colours + severity
-                    // Option C: colours encode NATURE, not severity.
-                    //   Red    → FK Skipped only (genuine model problem, SQL incomplete)
-                    //   Orange → Structural adaptations (Recursive FK, Name Shortened)
-                    //   Green  → Engine handled it correctly (Added, Renamed, Replaced, Merge)
-                    //   Grey   → Informational (Empty Class, etc.)
+                    // Colours encode NATURE, not severity:
+                    //   Red    → FK Skipped (SQL incomplete — action required)
+                    //   Orange → Structural adaptations user should verify
+                    //            (Recursive FK, Name Shortened, Type Warning, Order Assumed)
+                    //   Green  → Engine handled it automatically and correctly
+                    //            (Added, Renamed, Replaced, Merge, Collision,
+                    //             Reused, Matched, Detected, Self-Ref, BOUML)
+                    //   Grey   → Purely informational, no action needed
                     let parsedWarnings = [];
                     data.warnings.forEach(w => {
                         const match = w.match(/^\[(.*?)\]\s*([\s\S]*)$/);
@@ -107,12 +110,16 @@ document.addEventListener("DOMContentLoaded", function () {
                             if (tag.includes("FK Skipped")) {
                                 badgeClass = "bg-danger";             // Red   — action required
                                 severity = 1;
-                            } else if (tag.includes("Recursive") || tag.includes("Shortened")) {
-                                badgeClass = "bg-warning text-dark";  // Orange — structural adaptation
+                            } else if (tag.includes("Recursive") || tag.includes("Shortened") ||
+                                       tag.includes("Type Warning") || tag.includes("Order Assumed")) {
+                                badgeClass = "bg-warning text-dark";  // Orange — verify / structural
                                 severity = 2;
                             } else if (tag.includes("Added") || tag.includes("Renamed") ||
                                        tag.includes("Replaced") || tag.includes("Merge") ||
-                                       tag.includes("Collision")) {
+                                       tag.includes("Collision") || tag.includes("Reused") ||
+                                       tag.includes("Matched") || tag.includes("Detected") ||
+                                       tag.includes("Self-Ref") || tag.includes("BOUML") ||
+                                       tag.includes("Stereotype")) {
                                 badgeClass = "bg-success";            // Green  — engine handled it
                                 severity = 3;
                             } else {
