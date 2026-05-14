@@ -177,18 +177,18 @@ class Msg:
         "Modeling Error: '{col}' in '{name}' is missing a name after pk_.\n→ Rename it to pk_something (e.g. pk_id, pk_nif)."
     )
     
-    INFO_MODEL_MERGE = "[Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
+    INFO_MODEL_MERGE = "[WARN] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
 
-    INFO_PK_REUSED = "[INFO] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
+    INFO_PK_REUSED = "[WARN] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
     
-    INFO_ASSOC_MATCH = "[INFO] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    INFO_ASSOC_MATCH = "[WARN] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
-    INFO_ASSOC_SELF_REF = "[INFO] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    INFO_ASSOC_SELF_REF = "[WARN] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
     WARN_ASSOC_POSITIONAL = "[WARN] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
     INFO_BOUML_STEREOTYPE_PK = (
-        "[INFO] '{table}': PK column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
+        "[WARN] '{table}': PK column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
         "Consider using gxmi pk prefix = yes for explicit pk_ convention."
     )
 
