@@ -786,8 +786,6 @@ def apply_relational_rules(classes_dict, relationships_list):
         assoc_class_id = associative_map.get(rel.get('edge_id'))
         
         if assoc_class_id:
-            # Association Classes always resolve as an intermediate table, 
-            # bypassing standard cardinality logic.
             assoc_class = classes_dict.get(assoc_class_id, {})
             assoc_name  = assoc_class.get('table_name', '?')
             transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
@@ -797,20 +795,24 @@ def apply_relational_rules(classes_dict, relationships_list):
                 "from": src_name, "to": tgt_name,
                 "assoc_table": assoc_name,
                 "has_user_pk": has_user_pk,
+                "pass3_corrected": False,
                 "note": f"Association class — bypasses cardinality logic; FKs injected into {assoc_name}"
             })
 
         # Standard Many-to-Many (N:M)
         elif _is_many(c_start) and _is_many(c_end):
             r_start = rel.get('role_start', '')
-            r_end = rel.get('role_end', '')
+            r_end   = rel.get('role_end', '')
+            is_self = rel['source_id'] == rel['target_id']
             create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
             mapping_log.append({
                 "category": "nm",
                 "from": src_name, "to": tgt_name,
                 "cardinality": f"{c_start}:{c_end}",
                 "rel_type": rel_type,
+                "is_self_ref": is_self,
                 "note": f"N:M — junction table created between {src_name} and {tgt_name}"
+                        + (" [self-referencing]" if is_self else "")
             })
 
         # One-to-One (1:1)
@@ -826,9 +828,12 @@ def apply_relational_rules(classes_dict, relationships_list):
                 "cardinality": f"{c_start}:{c_end}",
                 "rel_type": rel_type,
                 "nullable": is_nullable,
+                "is_self_ref": is_self_reference,
+                "on_delete": on_delete,
                 "role": role,
-                "note": f"1:1 — FK {'NULL' if is_nullable else 'NOT NULL'} UNIQUE injected into {tgt_name}"
-                        + (f" (role: {role})" if role else "")
+                "note": f"1:1 — FK {'NULL' if is_nullable else 'NOT NULL'} UNIQUE in {tgt_name}"
+                        + (f", role: {role}" if role else "")
+                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
             })
 
         # One-to-Many (1:N)
@@ -838,15 +843,21 @@ def apply_relational_rules(classes_dict, relationships_list):
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_end', '') or rel.get('role_start', '')
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
+            sem_label = "Composition" if rel_type == "Composition" else ("Aggregation" if rel_type == "Aggregation" else "Association")
             mapping_log.append({
                 "category": "1n",
                 "from": src_name, "to": tgt_name,
                 "cardinality": f"{c_start}:{c_end}",
                 "rel_type": rel_type,
+                "sem_label": sem_label,
                 "nullable": is_nullable,
+                "is_self_ref": is_self_reference,
+                "on_delete": on_delete,
                 "role": role,
-                "note": f"{rel_type} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} injected into {tgt_name}"
-                        + (f" (role: {role})" if role else "")
+                "note": f"{sem_label} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} in {tgt_name}"
+                        + (f", role: {role}" if role else "")
+                        + (" [ON DELETE CASCADE]" if on_delete == "cascade" else "")
+                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
             })
 
         # Many-to-One (N:1)
@@ -856,15 +867,21 @@ def apply_relational_rules(classes_dict, relationships_list):
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_start', '') or rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
+            sem_label = "Composition" if rel_type == "Composition" else ("Aggregation" if rel_type == "Aggregation" else "Association")
             mapping_log.append({
                 "category": "n1",
                 "from": src_name, "to": tgt_name,
                 "cardinality": f"{c_start}:{c_end}",
                 "rel_type": rel_type,
+                "sem_label": sem_label,
                 "nullable": is_nullable,
+                "is_self_ref": is_self_reference,
+                "on_delete": on_delete,
                 "role": role,
-                "note": f"{rel_type} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} injected into {src_name}"
-                        + (f" (role: {role})" if role else "")
+                "note": f"{sem_label} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} in {src_name}"
+                        + (f", role: {role}" if role else "")
+                        + (" [ON DELETE CASCADE]" if on_delete == "cascade" else "")
+                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
             })
 
     # --------------------------------------------------------------------------
@@ -955,6 +972,14 @@ def apply_relational_rules(classes_dict, relationships_list):
             assoc_class_id,
             warnings_list
         )
+        # [PASS 3] Mark the existing mapping_log entry for this assoc class
+        # as corrected — avoids a duplicate entry and makes the report accurate.
+        a_name = assoc_class.get('table_name', '')
+        for entry in mapping_log:
+            if entry.get('category') == 'association_class' and entry.get('assoc_table') == a_name:
+                entry['pass3_corrected'] = True
+                entry['note'] += " [FK re-processed: composite PK target resolved in Pass 3]"
+                break
 
     # Catch Dangling PKs in Association Classes
     # After all relationships and lines have been processed, verify that no 

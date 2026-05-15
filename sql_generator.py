@@ -499,27 +499,33 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
                     report_lines.append(f"      Result: {e['note'].split('—')[-1].strip()}")
                 elif cat_key == "association_class":
                     pk_note = "user-defined pk_ preserved" if e.get("has_user_pk") else "no user pk_ → composite PK from injected FKs"
+                    p3_note = "  ⟳ FK re-processed (composite PK resolved in Pass 3)" if e.get("pass3_corrected") else ""
                     report_lines.append(
-                        f"    {e['from']} ↔ {e['to']}  →  {e['assoc_table']}  [{pk_note}]"
+                        f"    {e['from']} ↔ {e['to']}  →  {e['assoc_table']}  [{pk_note}]{p3_note}"
                     )
                     report_lines.append(f"      Rule  : Association class bypasses cardinality logic — FKs injected directly")
                     report_lines.append(f"      Result: FKs injected into {e['assoc_table']}")
                 elif cat_key == "nm":
+                    self_note = "  [self-referencing]" if e.get("is_self_ref") else ""
                     report_lines.append(
-                        f"    {e['from']} ↔ {e['to']}  [{e['cardinality']}]"
+                        f"    {e['from']} ↔ {e['to']}  [{e['cardinality']}]{self_note}"
                     )
                     report_lines.append(f"      Rule  : Neither side holds the FK — junction table created")
                     report_lines.append(f"      Result: {e['note'].split('—')[-1].strip()}")
                 else:
-                    null_str = "NULL (optional)" if e.get("nullable") else "NOT NULL (mandatory)"
-                    fk_side  = e["to"] if cat_key in ("11", "1n") else e["from"]
+                    null_str  = "NULL (optional)" if e.get("nullable") else "NOT NULL (mandatory)"
+                    fk_side   = e["to"] if cat_key in ("11", "1n") else e["from"]
+                    sem       = e.get("sem_label", e.get("rel_type", "Association"))
+                    cascade   = "  [ON DELETE CASCADE]" if e.get("on_delete") == "cascade" else ""
+                    self_note = "  [self-referencing — FK always NULL]" if e.get("is_self_ref") else ""
                     report_lines.append(
-                        f"    {e['from']} → {e['to']}  [{e['cardinality']}]"
+                        f"    {e['from']} → {e['to']}  [{e['cardinality']}]  {sem}"
                         + (f"  role: {e['role']}" if e.get("role") else "")
                     )
                     report_lines.append(
                         f"      Rule  : FK goes to the '{fk_side}' side"
                         + (" with UNIQUE constraint" if cat_key == "11" else "")
+                        + cascade + self_note
                     )
                     report_lines.append(f"      Result: FK {null_str}")
                 report_lines.append("")
