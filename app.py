@@ -75,7 +75,7 @@ def convert_xml():
             val_warnings = validator.validate_model(classes_dict, relationships_list)
             global_warnings.extend(val_warnings)
             
-            processed_classes, rule_warnings = rules_engine.apply_relational_rules(classes_dict, relationships_list)
+            processed_classes, rule_warnings, mapping_log = rules_engine.apply_relational_rules(classes_dict, relationships_list)
             global_warnings.extend(rule_warnings)
             
             # METADATA (ISCTE)
@@ -105,7 +105,8 @@ def convert_xml():
                 metadata, 
                 dialect=chosen_dialect, 
                 schema_data=schema_data, 
-                warnings_list=global_warnings 
+                warnings_list=global_warnings,
+                mapping_log=mapping_log
             )
             
             return jsonify({

@@ -326,7 +326,7 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
     # schema_data which reflects surrogates and skipped FKs accurately.
     return "\n".join(sql_lines), warnings_list, schema_data
 
-def generate_audit_report(processed_classes, metadata=None, dialect="ansi", schema_data=None, warnings_list=None):
+def generate_audit_report(processed_classes, metadata=None, dialect="ansi", schema_data=None, warnings_list=None, mapping_log=None):
     """
     Generates a human-readable text report of the final schema structure, 
     including executive metrics and auto-correction logs.
@@ -458,9 +458,75 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     else:
         report_lines.append("[Clean Audit] The UML diagram complied with all structural rules. No interventions were needed.")
     report_lines.append("\n")
-    
-    # Section 3: Data Dictionary
-    report_lines.append("[3. DATA DICTIONARY BLUEPRINT]\n")
+
+    # Section 3: Mapping Decisions
+    report_lines.append("[3. MAPPING DECISIONS]")
+    report_lines.append("  Each UML relationship and the relational rule applied:\n")
+
+    ml = mapping_log or []
+    if not ml:
+        report_lines.append("  (No mapping log available)")
+    else:
+        # Group by category for readability
+        categories = [
+            ("inheritance", "INHERITANCE"),
+            ("nm",          "N:M ASSOCIATIONS"),
+            ("11",          "1:1 ASSOCIATIONS"),
+            ("1n",          "1:N ASSOCIATIONS"),
+            ("n1",          "N:1 ASSOCIATIONS"),
+            ("association_class", "ASSOCIATION CLASSES"),
+        ]
+        for cat_key, cat_label in categories:
+            entries = [e for e in ml if e.get("category") == cat_key]
+            if not entries:
+                continue
+            report_lines.append(f"  ── {cat_label} {'─' * max(0, 55 - len(cat_label))}")
+            for e in entries:
+                if cat_key == "inheritance":
+                    subtype_label = {
+                        "simple":   "Inheritance",
+                        "multiple": "Multiple inheritance",
+                        "diamond":  "Diamond inheritance",
+                    }.get(e.get("subtype", ""), "Inheritance")
+                    report_lines.append(
+                        f"    {e['child']} → {e['parent']}  [{subtype_label}]"
+                    )
+                    report_lines.append(f"      Rule  : PK propagated from parent — shared as FK")
+                    if e.get("subtype") == "multiple":
+                        report_lines.append(f"      Rule  : Second parent — FK only (no new PK column)")
+                    elif e.get("subtype") == "diamond":
+                        report_lines.append(f"      Rule  : Shared ancestor column already exists — second FK via ALTER TABLE only")
+                    report_lines.append(f"      Result: {e['note'].split('—')[-1].strip()}")
+                elif cat_key == "association_class":
+                    pk_note = "user-defined pk_ preserved" if e.get("has_user_pk") else "no user pk_ → composite PK from injected FKs"
+                    report_lines.append(
+                        f"    {e['from']} ↔ {e['to']}  →  {e['assoc_table']}  [{pk_note}]"
+                    )
+                    report_lines.append(f"      Rule  : Association class bypasses cardinality logic — FKs injected directly")
+                    report_lines.append(f"      Result: FKs injected into {e['assoc_table']}")
+                elif cat_key == "nm":
+                    report_lines.append(
+                        f"    {e['from']} ↔ {e['to']}  [{e['cardinality']}]"
+                    )
+                    report_lines.append(f"      Rule  : Neither side holds the FK — junction table created")
+                    report_lines.append(f"      Result: {e['note'].split('—')[-1].strip()}")
+                else:
+                    null_str = "NULL (optional)" if e.get("nullable") else "NOT NULL (mandatory)"
+                    fk_side  = e["to"] if cat_key in ("11", "1n") else e["from"]
+                    report_lines.append(
+                        f"    {e['from']} → {e['to']}  [{e['cardinality']}]"
+                        + (f"  role: {e['role']}" if e.get("role") else "")
+                    )
+                    report_lines.append(
+                        f"      Rule  : FK goes to the '{fk_side}' side"
+                        + (" with UNIQUE constraint" if cat_key == "11" else "")
+                    )
+                    report_lines.append(f"      Result: FK {null_str}")
+                report_lines.append("")
+    report_lines.append("\n")
+
+    # Section 4: Data Dictionary
+    report_lines.append("[4. DATA DICTIONARY BLUEPRINT]\n")
     
     for key, data in data_source.items():
         real_table_name = data.get('table_name', key)
