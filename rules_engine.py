@@ -942,5 +942,5 @@ def apply_relational_rules(classes_dict, relationships_list):
                         col=col['name']
                     ))
                     
-    return classes_dict, warnings_list
+    return classes_dict, warnings_list, {}
     # Return BOTH the dictionary and the warnings
