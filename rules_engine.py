@@ -524,6 +524,7 @@ def apply_relational_rules(classes_dict, relationships_list):
     Returns a tuple: (processed_classes_dict, warnings_list)
     """
     warnings_list = [] # Initialize the list to track engine interventions
+    mapping_log   = [] # Tracks structural decisions (weak entity, etc.) for audit
     subclasses_ids = set()
     parent_map = {}
     
@@ -835,12 +836,13 @@ def apply_relational_rules(classes_dict, relationships_list):
                         # ── Case A: explicit pk_ ──────────────────────────
                         _parent_fk_col['is_pk'] = True
                         _parent_fk_col['is_weak_entity_pk'] = True
-                        warnings_list.append(
+                        _we_msg_a = (
                             f"[WEAK ENTITY] {_child_data['table_name']}: "
                             f"composite PK ({_parent_fk_col['name'].upper()}, "
                             f"{', '.join(c['name'].upper() for c in _user_pks)}) "
-                            f"— composition with {_parent_name} (user-defined key)."
-                        )
+                            f"— composition with {_parent_name} (user-defined key).")
+                        warnings_list.append(_we_msg_a)
+                        mapping_log.append(_we_msg_a)
                     else:
                         # ── Case B: no user pk_ → inject SEQUENCE_NUMBER ──
                         _base = f"{_child_data['table_name'].upper()}_SEQUENCE_NUMBER"
@@ -854,11 +856,12 @@ def apply_relational_rules(classes_dict, relationships_list):
                         _child_data['columns'].append(_seq_col)
                         _parent_fk_col['is_pk'] = True
                         _parent_fk_col['is_weak_entity_pk'] = True
-                        warnings_list.append(
+                        _we_msg_b = (
                             f"[WEAK ENTITY] {_child_data['table_name']}: "
                             f"composite PK ({_parent_fk_col['name'].upper()}, {_safe}) "
-                            f"— composition with {_parent_name} (auto-injected sequence)."
-                        )
+                            f"— composition with {_parent_name} (auto-injected sequence).")
+                        warnings_list.append(_we_msg_b)
+                        mapping_log.append(_we_msg_b)
             # ── end WEAK ENTITY ───────────────────────────────────────────
 
         # Many-to-One (N:1)
@@ -975,5 +978,5 @@ def apply_relational_rules(classes_dict, relationships_list):
                         col=col['name']
                     ))
                     
-    return classes_dict, warnings_list
+    return classes_dict, warnings_list, mapping_log
     # Return BOTH the dictionary and the warnings
