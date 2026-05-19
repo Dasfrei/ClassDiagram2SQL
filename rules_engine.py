@@ -140,9 +140,16 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     # the referenced table's name. If so, convert it to an FK instead of
     # injecting a new duplicate column.
     # --------------------------------------------------------------------------
+    # Guard: never reuse a manual pk_ as FK when the call is self-referencing
+    # (target == referenced). A column like pk_NúmeroDaSecção on SECCAO must
+    # not be converted to an FK pointing to SECCAO itself just because the
+    # string "seccao" appears inside "numerodaseccao".
+    _is_self_ref_call = (target_id == referenced_id)
+
     for existing_col in target_class['columns']:
         # We only hijack manual PKs that are not already FKs
-        if existing_col.get('is_pk') and not existing_col.get('is_fk'):
+        if (existing_col.get('is_pk') and not existing_col.get('is_fk')
+                and not _is_self_ref_call):
             if _is_name_match(existing_col['name'], ref_name):
                 pk_col_name = _get_pk_col_name(referenced_class)
                 pk_type = _get_pk_type(referenced_class)
@@ -514,12 +521,9 @@ def apply_relational_rules(classes_dict, relationships_list):
     """
     Master function that iterates over all relationships and applies the
     correct business rules (Inheritance, 1:N, N:M, Associations).
-    Returns a tuple: (processed_classes_dict, warnings_list, mapping_log)
-    mapping_log is a list of dicts describing each mapping decision taken,
-    used by sql_generator to produce the [MAPPING DECISIONS] audit section.
+    Returns a tuple: (processed_classes_dict, warnings_list)
     """
     warnings_list = [] # Initialize the list to track engine interventions
-    mapping_log   = [] # [OPTION A] Log of mapping decisions for audit report
     subclasses_ids = set()
     parent_map = {}
     
@@ -690,15 +694,6 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
-                    mapping_log.append({
-                        "category": "inheritance",
-                        "subtype": "simple",
-                        "child": child_class['table_name'],
-                        "parent": parent_class['table_name'],
-                        "pk_col": parent_pk_name,
-                        "pk_type": parent_pk_type,
-                        "note": f"PK propagated from parent — {child_class['table_name']}.{parent_pk_name} → {parent_class['table_name']}({parent_pk_name})"
-                    })
                 elif parent_pk_name not in [c['name'] for c in child_class['columns']]:
                     # Subsequent parent whose PK column name is not already present:
                     # inject as a plain FK to preserve referential integrity without
@@ -716,32 +711,19 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name
                     })
-                    mapping_log.append({
-                        "category": "inheritance",
-                        "subtype": "multiple",
-                        "child": child_class['table_name'],
-                        "parent": parent_class['table_name'],
-                        "pk_col": fk_col_name,
-                        "pk_type": parent_pk_type,
-                        "note": f"Multiple inheritance — FK only (no new PK): {fk_col_name} → {parent_class['table_name']}({parent_pk_name})"
-                    })
                 else:
                     # Diamond inheritance — the PK column already exists (injected by
                     # the first parent path, e.g. STAFF.NIF for RESIDENT_INTERN).
+                    # We must NOT add another column, but we DO need a second FK
+                    # constraint so the DB enforces that this row also exists in
+                    # the second parent table (e.g. RESIDENT_INTERN.NIF → PATIENT(NIF)).
+                    # Without this, inserting a RESIDENT_INTERN whose NIF doesn't exist
+                    # in PATIENT would silently succeed, breaking the inheritance contract.
                     child_class.setdefault('extra_fks', []).append({
                         "column_name": parent_pk_name,
                         "references_table": parent_class['table_name'],
                         "references_pk": parent_pk_name,
                         "on_delete": "restrict"
-                    })
-                    mapping_log.append({
-                        "category": "inheritance",
-                        "subtype": "diamond",
-                        "child": child_class['table_name'],
-                        "parent": parent_class['table_name'],
-                        "pk_col": parent_pk_name,
-                        "pk_type": parent_pk_type,
-                        "note": f"Diamond inheritance — shared ancestor column {parent_pk_name} already exists; second FK emitted via ALTER TABLE only"
                     })
 
     # --------------------------------------------------------------------------
@@ -786,103 +768,76 @@ def apply_relational_rules(classes_dict, relationships_list):
         assoc_class_id = associative_map.get(rel.get('edge_id'))
         
         if assoc_class_id:
-            assoc_class = classes_dict.get(assoc_class_id, {})
-            assoc_name  = assoc_class.get('table_name', '?')
+            # Association Classes always resolve as an intermediate table, 
+            # bypassing standard cardinality logic.
             transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
-            has_user_pk = any(c.get('is_pk') and not c.get('is_fk') for c in classes_dict.get(assoc_class_id, {}).get('columns', []))
-            mapping_log.append({
-                "category": "association_class",
-                "from": src_name, "to": tgt_name,
-                "assoc_table": assoc_name,
-                "has_user_pk": has_user_pk,
-                "pass3_corrected": False,
-                "note": f"Association class — bypasses cardinality logic; FKs injected into {assoc_name}"
-            })
-
+            
         # Standard Many-to-Many (N:M)
+        # _is_many() handles *, n, m, 0..*, 1..*, 0..n, etc. so that non-asterisk
+        # many-side notations are not silently dropped.
         elif _is_many(c_start) and _is_many(c_end):
             r_start = rel.get('role_start', '')
-            r_end   = rel.get('role_end', '')
-            is_self = rel['source_id'] == rel['target_id']
+            r_end = rel.get('role_end', '')
             create_junction_table(classes_dict, rel['source_id'], rel['target_id'], warnings_list, rel_name, r_start, r_end)
-            mapping_log.append({
-                "category": "nm",
-                "from": src_name, "to": tgt_name,
-                "cardinality": f"{c_start}:{c_end}",
-                "rel_type": rel_type,
-                "is_self_ref": is_self,
-                "note": f"N:M — junction table created between {src_name} and {tgt_name}"
-                        + (" [self-referencing]" if is_self else "")
-            })
-
+        
         # One-to-One (1:1)
         elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
             is_self_reference = (rel['source_id'] == rel['target_id'])
             is_nullable = True if is_self_reference else c_end.startswith('0')
+            # Prefer role_end (canonical: FK goes into target), fall back to
+            # role_start in case the student placed the role on the source end.
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_end', '') or rel.get('role_start', '')
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable, on_delete=on_delete)
-            mapping_log.append({
-                "category": "11",
-                "from": src_name, "to": tgt_name,
-                "cardinality": f"{c_start}:{c_end}",
-                "rel_type": rel_type,
-                "nullable": is_nullable,
-                "is_self_ref": is_self_reference,
-                "on_delete": on_delete,
-                "role": role,
-                "note": f"1:1 — FK {'NULL' if is_nullable else 'NOT NULL'} UNIQUE in {tgt_name}"
-                        + (f", role: {role}" if role else "")
-                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
-            })
-
-        # One-to-Many (1:N)
+        
+       # One-to-Many (1:N)
         elif c_start in ['1', '0..1', ''] and any(x in c_end.lower() for x in ['*', 'n', 'm']):
             is_self_reference = (rel['source_id'] == rel['target_id'])
+            # Evaluate c_start (the "One" side) instead of c_end to determine nullability
             is_nullable = True if is_self_reference else c_start.startswith('0')
+            # Prefer role_end (canonical: FK goes into target), fall back to
+            # role_start in case the student placed the role on the source end.
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_end', '') or rel.get('role_start', '')
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
-            sem_label = "Composition" if rel_type == "Composition" else ("Aggregation" if rel_type == "Aggregation" else "Association")
-            mapping_log.append({
-                "category": "1n",
-                "from": src_name, "to": tgt_name,
-                "cardinality": f"{c_start}:{c_end}",
-                "rel_type": rel_type,
-                "sem_label": sem_label,
-                "nullable": is_nullable,
-                "is_self_ref": is_self_reference,
-                "on_delete": on_delete,
-                "role": role,
-                "note": f"{sem_label} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} in {tgt_name}"
-                        + (f", role: {role}" if role else "")
-                        + (" [ON DELETE CASCADE]" if on_delete == "cascade" else "")
-                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
-            })
+
+            # ── WEAK ENTITY (inline) ──────────────────────────────────────
+            # If this is a Composition and the child has a user-defined pk_,
+            # promote the just-injected FK to also be part of the PK.
+            # This must run inline (not in a later pass) to fire before the
+            # auto-association handler can incorrectly reuse the pk_ column.
+            if rel_type == 'Composition' and not is_self_reference:
+                _child_data  = classes_dict.get(rel['target_id'], {})
+                _parent_name = classes_dict.get(rel['source_id'], {}).get('table_name', '').upper()
+                _user_pks = [c for c in _child_data.get('columns', [])
+                             if c.get('is_pk') and not c.get('is_fk')]
+                if _user_pks:
+                    for _col in _child_data.get('columns', []):
+                        if (_col.get('is_fk')
+                                and _col.get('references_table', '').upper() == _parent_name
+                                and not _col.get('is_pk')
+                                and not _col.get('is_weak_entity_pk')):
+                            _col['is_pk'] = True
+                            _col['is_weak_entity_pk'] = True
+                            warnings_list.append(
+                                f"[WEAK ENTITY] {_child_data['table_name']}: "
+                                f"composite PK ({_col['name'].upper()}, "
+                                f"{', '.join(c['name'].upper() for c in _user_pks)}) "
+                                f"— composition with {_parent_name}."
+                            )
+                            break
+            # ── end WEAK ENTITY ───────────────────────────────────────────
 
         # Many-to-One (N:1)
         elif any(x in c_start.lower() for x in ['*', 'n', 'm']) and c_end in ['1', '0..1', '']:
             is_self_reference = (rel['source_id'] == rel['target_id'])
+            # Evaluate c_end (the "One" side) instead of c_start to determine nullability
             is_nullable = True if is_self_reference else c_end.startswith('0')
+            # Prefer role_start (canonical: FK goes into source), fall back to
+            # role_end in case the student placed the role on the target end.
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_start', '') or rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
-            sem_label = "Composition" if rel_type == "Composition" else ("Aggregation" if rel_type == "Aggregation" else "Association")
-            mapping_log.append({
-                "category": "n1",
-                "from": src_name, "to": tgt_name,
-                "cardinality": f"{c_start}:{c_end}",
-                "rel_type": rel_type,
-                "sem_label": sem_label,
-                "nullable": is_nullable,
-                "is_self_ref": is_self_reference,
-                "on_delete": on_delete,
-                "role": role,
-                "note": f"{sem_label} {c_start}:{c_end} — FK {'NULL' if is_nullable else 'NOT NULL'} in {src_name}"
-                        + (f", role: {role}" if role else "")
-                        + (" [ON DELETE CASCADE]" if on_delete == "cascade" else "")
-                        + (" [self-referencing, FK always NULL]" if is_self_reference else "")
-            })
 
     # --------------------------------------------------------------------------
     # PASS 3: Re-process deferred association classes with composite PK targets
@@ -972,14 +927,6 @@ def apply_relational_rules(classes_dict, relationships_list):
             assoc_class_id,
             warnings_list
         )
-        # [PASS 3] Mark the existing mapping_log entry for this assoc class
-        # as corrected — avoids a duplicate entry and makes the report accurate.
-        a_name = assoc_class.get('table_name', '')
-        for entry in mapping_log:
-            if entry.get('category') == 'association_class' and entry.get('assoc_table') == a_name:
-                entry['pass3_corrected'] = True
-                entry['note'] += " [FK re-processed: composite PK target resolved in Pass 3]"
-                break
 
     # Catch Dangling PKs in Association Classes
     # After all relationships and lines have been processed, verify that no 
@@ -995,4 +942,5 @@ def apply_relational_rules(classes_dict, relationships_list):
                         col=col['name']
                     ))
                     
-    return classes_dict, warnings_list, mapping_log
+    return classes_dict, warnings_list
+    # Return BOTH the dictionary and the warnings
