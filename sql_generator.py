@@ -332,7 +332,7 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
     # schema_data which reflects surrogates and skipped FKs accurately.
     return "\n".join(sql_lines), warnings_list, schema_data
 
-def generate_audit_report(processed_classes, metadata=None, dialect="ansi", schema_data=None, warnings_list=None, mapping_log=None):
+def generate_audit_report(processed_classes, metadata=None, dialect="ansi", schema_data=None, warnings_list=None):
     """
     Generates a human-readable text report of the final schema structure, 
     including executive metrics and auto-correction logs.
