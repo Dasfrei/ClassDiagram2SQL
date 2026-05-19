@@ -802,30 +802,63 @@ def apply_relational_rules(classes_dict, relationships_list):
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
 
             # ── WEAK ENTITY (inline) ──────────────────────────────────────
-            # If this is a Composition and the child has a user-defined pk_,
-            # promote the just-injected FK to also be part of the PK.
-            # This must run inline (not in a later pass) to fire before the
-            # auto-association handler can incorrectly reuse the pk_ column.
+            # For every Composition (non self-referencing) the child gets a
+            # composite PK:  (FK_PARENT_ID, sequence_col)
+            #
+            # Case A — user defined pk_ attribute:
+            #   sequence_col = the user pk_ column (already is_pk=True)
+            #   Action: promote FK_PARENT_ID to also be part of the PK.
+            #
+            # Case B — no user-defined pk_:
+            #   sequence_col = auto-injected CHILD_SEQUENCE_NUMBER (integer not null)
+            #   Action: inject sequence column, promote FK_PARENT_ID to PK.
+            # ---------------------------------------------------------------
             if rel_type == 'Composition' and not is_self_reference:
                 _child_data  = classes_dict.get(rel['target_id'], {})
                 _parent_name = classes_dict.get(rel['source_id'], {}).get('table_name', '').upper()
-                _user_pks = [c for c in _child_data.get('columns', [])
-                             if c.get('is_pk') and not c.get('is_fk')]
-                if _user_pks:
-                    for _col in _child_data.get('columns', []):
-                        if (_col.get('is_fk')
-                                and _col.get('references_table', '').upper() == _parent_name
-                                and not _col.get('is_pk')
-                                and not _col.get('is_weak_entity_pk')):
-                            _col['is_pk'] = True
-                            _col['is_weak_entity_pk'] = True
-                            warnings_list.append(
-                                f"[WEAK ENTITY] {_child_data['table_name']}: "
-                                f"composite PK ({_col['name'].upper()}, "
-                                f"{', '.join(c['name'].upper() for c in _user_pks)}) "
-                                f"— composition with {_parent_name}."
-                            )
-                            break
+
+                # Locate the FK column just injected for this composition
+                _parent_fk_col = None
+                for _col in _child_data.get('columns', []):
+                    if (_col.get('is_fk')
+                            and _col.get('references_table', '').upper() == _parent_name
+                            and not _col.get('is_pk')
+                            and not _col.get('is_weak_entity_pk')):
+                        _parent_fk_col = _col
+                        break
+
+                if _parent_fk_col:
+                    _user_pks = [c for c in _child_data.get('columns', [])
+                                 if c.get('is_pk') and not c.get('is_fk')]
+
+                    if _user_pks:
+                        # ── Case A: explicit pk_ ──────────────────────────
+                        _parent_fk_col['is_pk'] = True
+                        _parent_fk_col['is_weak_entity_pk'] = True
+                        warnings_list.append(
+                            f"[WEAK ENTITY] {_child_data['table_name']}: "
+                            f"composite PK ({_parent_fk_col['name'].upper()}, "
+                            f"{', '.join(c['name'].upper() for c in _user_pks)}) "
+                            f"— composition with {_parent_name} (user-defined key)."
+                        )
+                    else:
+                        # ── Case B: no user pk_ → inject SEQUENCE_NUMBER ──
+                        _base = f"{_child_data['table_name'].upper()}_SEQUENCE_NUMBER"
+                        _safe = _get_safe_column_name(_child_data, _base, warnings_list)
+                        _seq_col = {
+                            "name":              _safe,
+                            "type":              "integer not null",
+                            "is_pk":             True,
+                            "is_weak_entity_pk": True
+                        }
+                        _child_data['columns'].append(_seq_col)
+                        _parent_fk_col['is_pk'] = True
+                        _parent_fk_col['is_weak_entity_pk'] = True
+                        warnings_list.append(
+                            f"[WEAK ENTITY] {_child_data['table_name']}: "
+                            f"composite PK ({_parent_fk_col['name'].upper()}, {_safe}) "
+                            f"— composition with {_parent_name} (auto-injected sequence)."
+                        )
             # ── end WEAK ENTITY ───────────────────────────────────────────
 
         # Many-to-One (N:1)
@@ -942,5 +975,5 @@ def apply_relational_rules(classes_dict, relationships_list):
                         col=col['name']
                     ))
                     
-    return classes_dict, warnings_list, {}
+    return classes_dict, warnings_list
     # Return BOTH the dictionary and the warnings
