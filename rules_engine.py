@@ -2,7 +2,6 @@
 # RULES_ENGINE.PY
 # ==============================================================================
 from validator import Msg  # Import the centralized message catalog
-from dialects import get_base_sql_type  # For FK-vs-PK type compatibility checks
 
 def _get_pk_type(class_data):
     """
@@ -161,12 +160,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
                 user_raw_type = str(existing_col.get('type', 'varchar(255)')).lower()
                 user_clean_type = user_raw_type.replace(' not null', '').replace(' null', '').strip()
                 
-                # --- FK TYPE COMPATIBILITY CHECK (dialects.py) ---
-                # Compares base SQL types after resolution so that aliases
-                # like 'int' / 'integer' do not produce false positives.
-                _user_base = get_base_sql_type(user_clean_type)
-                _ref_base  = get_base_sql_type(pk_type)
-                if _user_base and _ref_base and _user_base != _ref_base:
+                if pk_type not in user_clean_type and user_clean_type not in pk_type:
                     raise ValueError(Msg.ERR_FK_TYPE_MISMATCH.format(
                         table=target_class['table_name'],
                         col=existing_col['name'],
@@ -387,8 +381,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
             user_pk_cols, source_class, target_class
         )
         
-        # [NOVO] A N-ária tem sucesso se mapearmos perfeitamente a Source e a Target.
-        # Se sobrarem chaves (ex: pk_perfil), não faz mal, serão processadas mais tarde.
+        # N-ary success: source and target are both mapped; any remaining pk_ keys
+        # (e.g. pk_perfil for a third class) will be handled by inject_foreign_key.
         is_nary_success = ('source' in assignments.values()) and ('target' in assignments.values())
         
         src_pk_col = next((c for c in user_pk_cols if assignments.get(c['name']) == 'source'), user_pk_cols[0])
@@ -411,27 +405,8 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         tgt_pk_col['references_table'] = target_class['table_name']
         tgt_pk_col['references_pk']    = t_pk_name
 
-        # --- FK TYPE COMPATIBILITY CHECK (dialects.py) ---
-        # After matching each pk_ column to its target class, verify that the
-        # user-defined type is compatible with the referenced PK column type.
-        # Uses get_base_sql_type() so that aliases ('int'/'integer') resolve
-        # identically and do not produce false-positive errors.
-        for _user_col, _ref_class in [(src_pk_col, source_class), (tgt_pk_col, target_class)]:
-            _user_raw  = str(_user_col.get('type', '')).lower()
-            _ref_raw   = _get_pk_type(_ref_class)
-            _user_base = get_base_sql_type(_user_raw)
-            _ref_base  = get_base_sql_type(_ref_raw)
-            if _user_base and _ref_base and _user_base != _ref_base:
-                raise ValueError(Msg.ERR_FK_TYPE_MISMATCH.format(
-                    table     = assoc_class['table_name'],
-                    col       = _user_col['name'],
-                    user_type = _user_raw,
-                    ref_table = _ref_class['table_name'],
-                    ref_type  = _ref_raw
-                ))
-
         # --- AMBIGUITY AND FALLBACK HANDLING ---
-        if is_nary_success:  # <-- Usamos a nova flag mais inteligente aqui!
+        if is_nary_success:  # Use the smarter flag introduced above
             # Log successful name-based matching
             warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
                 table=a_name, 
@@ -721,9 +696,33 @@ def apply_relational_rules(classes_dict, relationships_list):
                         "references_pk": parent_pk_name
                     })
                 elif parent_pk_name not in [c['name'] for c in child_class['columns']]:
-                    # Subsequent parent whose PK column name is not already present:
-                    # inject as a plain FK to preserve referential integrity without
-                    # creating a hybrid composite PK.
+                    # Distinguish between two cases that both reach this branch:
+                    #
+                    # Case A — Multiple inheritance (legitimate):
+                    #   The child's existing PK was injected by a previous parent
+                    #   (is_pk=True AND is_fk=True). A second parent with a different
+                    #   PK name adds a plain FK to preserve referential integrity.
+                    #   Example: WORKER_STUDENT inherits STUDENT (PK=NUM, is_fk=True)
+                    #   then WORKER (PK=ID) → inject FK_WORKER_ID as is_pk=False.
+                    #
+                    # Case B — Conflicting user-defined PK (modeling error):
+                    #   The child has a user-defined pk_ attribute (is_pk=True, is_fk=False).
+                    #   Adding a Generalization on top creates a hybrid PK that silently
+                    #   breaks every FK referencing this table. Block with an explicit error
+                    #   so the modeler knows exactly what to fix.
+                    user_defined_pks = [
+                        c for c in child_class['columns']
+                        if c.get('is_pk') and not c.get('is_fk')
+                    ]
+                    if user_defined_pks:
+                        # Case B: raise early so the sql_generator defensive check
+                        # is never reached. Provides a clearer error location and message.
+                        raise ValueError(Msg.ERR_CONFLICTING_PK.format(
+                            name=child_class['table_name'],
+                            inherited=parent_pk_name,
+                            user_col=user_defined_pks[0]['name'].lower()
+                        ))
+                    # Case A: legitimate multiple inheritance — inject as plain FK.
                     fk_col_name = _get_safe_column_name(
                         child_class,
                         f"FK_{parent_name}_{parent_pk_name}",
