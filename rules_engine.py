@@ -2,6 +2,7 @@
 # RULES_ENGINE.PY
 # ==============================================================================
 from validator import Msg  # Import the centralized message catalog
+from dialects import get_base_sql_type  # For FK-vs-PK type compatibility checks
 
 def _get_pk_type(class_data):
     """
@@ -160,7 +161,12 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
                 user_raw_type = str(existing_col.get('type', 'varchar(255)')).lower()
                 user_clean_type = user_raw_type.replace(' not null', '').replace(' null', '').strip()
                 
-                if pk_type not in user_clean_type and user_clean_type not in pk_type:
+                # --- FK TYPE COMPATIBILITY CHECK (dialects.py) ---
+                # Compares base SQL types after resolution so that aliases
+                # like 'int' / 'integer' do not produce false positives.
+                _user_base = get_base_sql_type(user_clean_type)
+                _ref_base  = get_base_sql_type(pk_type)
+                if _user_base and _ref_base and _user_base != _ref_base:
                     raise ValueError(Msg.ERR_FK_TYPE_MISMATCH.format(
                         table=target_class['table_name'],
                         col=existing_col['name'],
@@ -404,6 +410,25 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         tgt_pk_col['is_fk'] = True
         tgt_pk_col['references_table'] = target_class['table_name']
         tgt_pk_col['references_pk']    = t_pk_name
+
+        # --- FK TYPE COMPATIBILITY CHECK (dialects.py) ---
+        # After matching each pk_ column to its target class, verify that the
+        # user-defined type is compatible with the referenced PK column type.
+        # Uses get_base_sql_type() so that aliases ('int'/'integer') resolve
+        # identically and do not produce false-positive errors.
+        for _user_col, _ref_class in [(src_pk_col, source_class), (tgt_pk_col, target_class)]:
+            _user_raw  = str(_user_col.get('type', '')).lower()
+            _ref_raw   = _get_pk_type(_ref_class)
+            _user_base = get_base_sql_type(_user_raw)
+            _ref_base  = get_base_sql_type(_ref_raw)
+            if _user_base and _ref_base and _user_base != _ref_base:
+                raise ValueError(Msg.ERR_FK_TYPE_MISMATCH.format(
+                    table     = assoc_class['table_name'],
+                    col       = _user_col['name'],
+                    user_type = _user_raw,
+                    ref_table = _ref_class['table_name'],
+                    ref_type  = _ref_raw
+                ))
 
         # --- AMBIGUITY AND FALLBACK HANDLING ---
         if is_nary_success:  # <-- Usamos a nova flag mais inteligente aqui!

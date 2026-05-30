@@ -148,3 +148,27 @@ def resolve_sql_type(raw_type, dialect_name="ansi"):
             return sql_type
             
     return dialect_dict["default"]
+
+
+def get_base_sql_type(raw_type, dialect_name="ansi"):
+    """
+    Resolves a raw UML type and returns only the base SQL type family,
+    stripping length and precision parameters.
+    Used for FK-vs-PK type compatibility checks in association class pk_ attributes.
+
+    Examples (ANSI dialect):
+        'varchar(12)'  -> 'VARCHAR'
+        'integer'      -> 'INTEGER'
+        'int'          -> 'INTEGER'
+        'bigint'       -> 'BIGINT'
+        'decimal(5,2)' -> 'NUMERIC'
+        'boolean'      -> 'BOOLEAN'
+
+    The comparison uses the same dialect for both sides so that
+    type aliases (e.g. 'int' and 'integer') resolve to the same base type
+    and do not produce false-positive mismatch errors.
+    """
+    if not raw_type:
+        return ""
+    resolved = resolve_sql_type(raw_type, dialect_name)
+    return resolved.split('(')[0].strip().upper()
