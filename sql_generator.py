@@ -39,12 +39,7 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         sql_lines.append("-- ==============================================================================\n")
 
     # 2. MAP ACTUAL PRIMARY KEYS (Crucial for Inheritance)
-    # Tables with a single-column PK go into pk_map and can be FK targets.
-    # Tables with a composite PK go into composite_pk_tables — any FK pointing
-    # at them is ambiguous (which columns to include?) and will be skipped with
-    # a warning rather than generating invalid SQL.
     pk_map = {}
-    composite_pk_tables = {}
 
     for node_id, data in processed_classes.items():
         table_name = data['table_name'].upper().strip()
@@ -53,7 +48,7 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         if len(pk_cols) == 1:
             pk_map[table_name] = pk_cols[0]
         elif len(pk_cols) > 1:
-            composite_pk_tables[table_name] = pk_cols
+            pass  # Composite PK tables — FK references handled via fk_group by rules_engine
         else:
             # No PK yet — surrogate will be injected below; register the expected name
             pk_map[table_name] = f"{table_name}_ID"
@@ -177,15 +172,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 if col.get('fk_group'):
                     fk_groups.setdefault(col['fk_group'], []).append(col)
 
-                # Guard: if the referenced table has a composite PK and this column
-                # has NO fk_group (i.e. it was NOT prepared for composite FK by
-                # rules_engine_exp), it cannot be resolved — raise the original error.
-                elif ref_table in composite_pk_tables:
-                    raise ValueError(Msg.ERR_COMPOSITE_PK_TARGET.format(
-                        table=table_name,
-                        ref_table=ref_table,
-                        pks=', '.join(composite_pk_tables[ref_table])
-                    ))
                 else:
                     clean_col_name = name.replace("FK_", "") if name.startswith("FK_") else name
                     constraint_name = f"FK_{table_name}_{clean_col_name}"

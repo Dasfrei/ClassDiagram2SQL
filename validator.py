@@ -156,12 +156,6 @@ class Msg:
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
 
-    ERR_COMPOSITE_PK_TARGET = (
-        "Modeling Error: Cannot create relationship from '{table}' to '{ref_table}'.\n"
-        "-> '{ref_table}' has a composite Primary Key ({pks}).\n"
-        "A Foreign Key can only reference a single-column Primary Key.\n"
-        "-> Fix: Remove the extra pk_ attribute from '{ref_table}' and use a single PK."
-    )
     ERR_MULTIPLE_PKS = (
     "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"
     "-> This tool requires a single-column Primary Key so tables can be cleanly referenced by Foreign Keys.\n"
