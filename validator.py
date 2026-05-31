@@ -111,11 +111,7 @@ class Msg:
         "-> Use proper SQL type syntax (e.g., VARCHAR(50), DECIMAL(10,2), INT)."
     )
     
-    ERR_DANGLING_ASSOC_PK = (
-        "Modeling Error: The Association Class '{table}' contains a Primary Key ('{col}') "
-        "that does not reference any connected table.\n"
-        "-> Did you forget to draw a relationship or did you add an extra unnecessary 'pk_' attribute?"
-    )
+
 
 
 

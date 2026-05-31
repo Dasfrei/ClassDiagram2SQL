@@ -988,19 +988,6 @@ def apply_relational_rules(classes_dict, relationships_list):
             warnings_list
         )
 
-    # Catch Dangling PKs in Association Classes
-    # After all relationships and lines have been processed, verify that no 
-    # manual 'pk_' attribute was left behind in an Association Class without 
-    # being converted into a Foreign Key.
-    for class_id, class_data in classes_dict.items():
-        if class_data.get('is_associative', False):
-            for col in class_data.get('columns', []):
-                # If it is a Primary Key but NOT a Foreign Key, it's an orphan!
-                if col.get('is_pk') and not col.get('is_fk'):
-                    raise ValueError(Msg.ERR_DANGLING_ASSOC_PK.format(
-                        table=class_data['table_name'],
-                        col=col['name']
-                    ))
-                    
+    
     return classes_dict, warnings_list, mapping_log
     # Return BOTH the dictionary and the warnings
