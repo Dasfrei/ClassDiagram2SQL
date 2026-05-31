@@ -115,7 +115,7 @@ def parse_simple(file_path):
                                                 col_clean = f"pk_{col_clean}"
                                                 # [LACUNA 4] Inform user that PK was inferred from stereotype
                                                 warnings_list.append(
-                                                    Msg.INFO_BOUML_STEREOTYPE_PK.format(
+                                                    Msg.WARN_BOUML_STEREOTYPE_PK.format(
                                                         table=table_name,
                                                         col=col_clean
                                                     )
@@ -175,7 +175,7 @@ def parse_simple(file_path):
         else:
             cls_names_str = ", ".join(class_names)
             
-        warnings_list.append(Msg.INFO_MODEL_MERGE.format(
+        warnings_list.append(Msg.WARN_MODEL_MERGE.format(
             pkg_count=len(model_names),
             pkg_names=", ".join(model_names),
             cls_count=total_classes,

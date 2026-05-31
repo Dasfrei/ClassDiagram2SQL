@@ -175,7 +175,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
                 existing_col['references_pk'] = pk_col_name
                 existing_col['on_delete'] = on_delete
                 
-                warnings_list.append(Msg.INFO_PK_REUSED.format(
+                warnings_list.append(Msg.WARN_PK_REUSED.format(
                     table=target_class['table_name'], 
                     col=existing_col['name'], 
                     ref_table=referenced_class['table_name']
@@ -408,7 +408,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         # --- AMBIGUITY AND FALLBACK HANDLING ---
         if is_nary_success:  # Use the smarter flag introduced above
             # Log successful name-based matching
-            warnings_list.append(Msg.INFO_ASSOC_MATCH.format(
+            warnings_list.append(Msg.WARN_ASSOC_MATCH.format(
                 table=a_name, 
                 col1=src_pk_col['name'], t1=s_name, pk1=s_pk_name,
                 col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_name
@@ -423,7 +423,7 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
                 ))
             elif s_name == t_name:
                 # Log self-referencing relationship fallback
-                warnings_list.append(Msg.INFO_ASSOC_SELF_REF.format(
+                warnings_list.append(Msg.WARN_ASSOC_SELF_REF.format(
                     table=a_name, 
                     col1=src_pk_col['name'], t1=s_name, pk1=s_pk_name,
                     col2=tgt_pk_col['name'], t2=t_name, pk2=t_pk_name

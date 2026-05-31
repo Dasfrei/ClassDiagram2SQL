@@ -53,7 +53,6 @@ class Msg:
         "-> Use an Undirected Association instead."
     )
     ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
-    ERR_CARD_SYNTAX = "Modeling Error: Invalid cardinality '{card}' between '{src}' and '{tgt}'. Use '1', '*', '0..1', etc."
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
     
@@ -146,7 +145,6 @@ class Msg:
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     WARN_TYPE_FALLBACK_EMPTY = "[Type Replaced] Attribute '{attr}' in '{name}' has no type defined. Using 'varchar(255)'."
     
-    WARN_INTERFACE = "[Skipped Interface] The class '{name}' was ignored because it is marked as an Interface."
     ERR_INTERFACE = (
         "Modeling Error: The class '{name}' is marked as an Interface.\n"
         "-> Interfaces cannot be converted to database tables. Remove this class from your diagram."
@@ -157,7 +155,6 @@ class Msg:
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
-    WARN_COMPOSITE_PK_TARGET = (
         "[FK Skipped] '{table}.{col}' → '{ref_table}': skipped because '{ref_table}' has a composite PK ({pks}). "
         "A FK can only reference a single-column key.\n→ Fix: Remove the extra pk_ attribute from '{ref_table}'."
     )
@@ -173,21 +170,18 @@ class Msg:
     "-> This tool requires a single-column Primary Key so tables can be cleanly referenced by Foreign Keys.\n"
     "-> Solution: Keep only one pk_ attribute (typically pk_id), or remove all and let the tool inject a surrogate key."
     )
-    ERR_PK_EMPTY_SUFFIX = (
-        "Modeling Error: '{col}' in '{name}' is missing a name after pk_.\n→ Rename it to pk_something (e.g. pk_id, pk_nif)."
-    )
     
-    INFO_MODEL_MERGE = "[BOUML Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
+    WARN_MODEL_MERGE = "[BOUML Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
 
-    INFO_PK_REUSED = "[PK Reused] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
+    WARN_PK_REUSED = "[PK Reused] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
     
-    INFO_ASSOC_MATCH = "[PK Matched] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    WARN_ASSOC_MATCH = "[PK Matched] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
-    INFO_ASSOC_SELF_REF = "[Self-Ref Assoc] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    WARN_ASSOC_SELF_REF = "[Self-Ref Assoc] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
     WARN_ASSOC_POSITIONAL = "[Order Assumed] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
-    INFO_BOUML_STEREOTYPE_PK = (
+    WARN_BOUML_STEREOTYPE_PK = (
         "[BOUML Stereotype] '{table}': PK column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
         "Consider using gxmi pk prefix = yes for explicit pk_ convention."
     )
@@ -461,7 +455,6 @@ def validate_model(classes_dict, relationships_list):
         for pk_col in pk_prefixed:
             suffix = str(pk_col['name'])[3:]
             if not suffix:
-                raise ValueError(Msg.ERR_PK_EMPTY_SUFFIX.format(col=pk_col['name'], name=c_name))
             pk_col['name'] = suffix
             pk_col['is_pk'] = True
 

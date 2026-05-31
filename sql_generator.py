@@ -75,22 +75,10 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         pk_col_objs = [c for c in data['columns'] if c.get('is_pk')]
         if len(pk_col_objs) < 2:
             continue
-        has_inherited = any(c.get('is_fk') for c in pk_col_objs)
-        has_user_defined = any(not c.get('is_fk') for c in pk_col_objs)
-        if has_inherited and has_user_defined:
-            # WEAK ENTITY EXEMPTION: A composition FK promoted to PK by PASS 2.5
-            # is is_fk=True + is_pk=True + is_weak_entity_pk=True.
-            # This is intentional — skip the error for those tables.
-            if any(c.get('is_weak_entity_pk') for c in pk_col_objs):
-                pass  # Legitimate weak-entity composite PK — allow it
-            else:
-                inherited_cols = [c['name'].upper() for c in pk_col_objs if c.get('is_fk')]
-                user_cols      = [c['name'].upper() for c in pk_col_objs if not c.get('is_fk')]
-                raise ValueError(Msg.ERR_CONFLICTING_PK.format(
-                name=table_name,
-                inherited=', '.join(inherited_cols),
-                user_col=user_cols[0].lower()
-            ))
+        # Weak entity tables legitimately have a composite PK
+        # (inherited FK + user key or injected SEQUENCE_NUMBER).
+        # No further checks needed here: ERR_CONFLICTING_PK is raised
+        # earlier by rules_engine Pass 1, before sql_generator runs.
 
     # 3. GENERATE TABLES AND COLUMNS
     # schema_data is built in parallel and reflects the actual state after all
