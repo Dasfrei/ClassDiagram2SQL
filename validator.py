@@ -155,9 +155,6 @@ class Msg:
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
-        "[FK Skipped] '{table}.{col}' → '{ref_table}': skipped because '{ref_table}' has a composite PK ({pks}). "
-        "A FK can only reference a single-column key.\n→ Fix: Remove the extra pk_ attribute from '{ref_table}'."
-    )
 
     ERR_COMPOSITE_PK_TARGET = (
         "Modeling Error: Cannot create relationship from '{table}' to '{ref_table}'.\n"
@@ -454,7 +451,6 @@ def validate_model(classes_dict, relationships_list):
 
         for pk_col in pk_prefixed:
             suffix = str(pk_col['name'])[3:]
-            if not suffix:
             pk_col['name'] = suffix
             pk_col['is_pk'] = True
 
