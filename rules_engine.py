@@ -842,27 +842,33 @@ def apply_relational_rules(classes_dict, relationships_list):
                 _child_data  = classes_dict.get(rel['target_id'], {})
                 _parent_name = classes_dict.get(rel['source_id'], {}).get('table_name', '').upper()
 
-                # Locate the FK column just injected for this composition
-                _parent_fk_col = None
-                for _col in _child_data.get('columns', []):
+                # Locate ALL FK columns just injected for this composition.
+                # When the parent has a composite PK, inject_foreign_key injects
+                # multiple FK columns (one per PK column). All of them must be
+                # promoted to is_pk=True to form the correct composite PK of the
+                # weak entity — not just the first one found.
+                _parent_fk_cols = [
+                    _col for _col in _child_data.get('columns', [])
                     if (_col.get('is_fk')
-                            and _col.get('references_table', '').upper() == _parent_name
-                            and not _col.get('is_pk')
-                            and not _col.get('is_weak_entity_pk')):
-                        _parent_fk_col = _col
-                        break
+                        and _col.get('references_table', '').upper() == _parent_name
+                        and not _col.get('is_pk')
+                        and not _col.get('is_weak_entity_pk'))
+                ]
 
-                if _parent_fk_col:
+                if _parent_fk_cols:
                     _user_pks = [c for c in _child_data.get('columns', [])
                                  if c.get('is_pk') and not c.get('is_fk')]
 
                     if _user_pks:
                         # ── Case A: explicit pk_ ──────────────────────────
-                        _parent_fk_col['is_pk'] = True
-                        _parent_fk_col['is_weak_entity_pk'] = True
+                        for _fk_col in _parent_fk_cols:
+                            _fk_col['is_pk'] = True
+                            _fk_col['is_weak_entity_pk'] = True
+                        _parent_pk_names = ', '.join(
+                            c['name'].upper() for c in _parent_fk_cols)
                         _we_msg_a = (
                             f"[WEAK ENTITY] {_child_data['table_name']}: "
-                            f"composite PK ({_parent_fk_col['name'].upper()}, "
+                            f"composite PK ({_parent_pk_names}, "
                             f"{', '.join(c['name'].upper() for c in _user_pks)}) "
                             f"— composition with {_parent_name} (user-defined key).")
                         warnings_list.append(_we_msg_a)
@@ -878,11 +884,14 @@ def apply_relational_rules(classes_dict, relationships_list):
                             "is_weak_entity_pk": True
                         }
                         _child_data['columns'].append(_seq_col)
-                        _parent_fk_col['is_pk'] = True
-                        _parent_fk_col['is_weak_entity_pk'] = True
+                        for _fk_col in _parent_fk_cols:
+                            _fk_col['is_pk'] = True
+                            _fk_col['is_weak_entity_pk'] = True
+                        _parent_pk_names = ', '.join(
+                            c['name'].upper() for c in _parent_fk_cols)
                         _we_msg_b = (
                             f"[WEAK ENTITY] {_child_data['table_name']}: "
-                            f"composite PK ({_parent_fk_col['name'].upper()}, {_safe}) "
+                            f"composite PK ({_parent_pk_names}, {_safe}) "
                             f"— composition with {_parent_name} (auto-injected sequence).")
                         warnings_list.append(_we_msg_b)
                         mapping_log.append(_we_msg_b)
