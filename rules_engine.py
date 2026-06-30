@@ -808,7 +808,10 @@ def apply_relational_rules(classes_dict, relationships_list):
         # One-to-One (1:1)
         elif c_start in ['1', '0..1'] and c_end in ['1', '0..1']:
             is_self_reference = (rel['source_id'] == rel['target_id'])
-            is_nullable = True if is_self_reference else c_end.startswith('0')
+            # Evaluate c_start (the opposite end to the FK injection) to determine
+            # nullability — the FK is injected into the target, so its obligatoriness
+            # is governed by the source-side minimum multiplicity. Mirrors the 1:N branch.
+            is_nullable = True if is_self_reference else c_start.startswith('0')
             # Prefer role_end (canonical: FK goes into target), fall back to
             # role_start in case the student placed the role on the source end.
             role = (rel_name if (is_conflict and rel_name) else '') \
