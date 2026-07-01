@@ -62,6 +62,15 @@ class Msg:
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
 
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
+
+    ERR_CIRCULAR_COMPOSITION = (
+        "Modeling Error: Circular composition detected among classes: {names}.\n"
+        "-> A composition expresses existential dependency (the part cannot exist "
+        "without its whole), so a class cannot depend, directly or transitively, "
+        "on itself.\n"
+        "-> Fix: break the cycle — at least one of these relationships should be a "
+        "plain association or aggregation, not a composition."
+    )
     
     ERR_AMBIGUOUS_REL = (
         "Modeling Error: Multiple lines between '{c1}' and '{c2}' require distinct Role Names.\n"

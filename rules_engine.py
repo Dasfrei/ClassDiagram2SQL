@@ -517,6 +517,57 @@ def transform_to_associative_table(classes_dict, source_id, target_id, assoc_cla
         if col['name'] != f"{assoc_class['table_name'].upper()}_ID"
     ]
 
+def _topological_order(edges):
+    """
+    [SHARED KAHN HELPER] Topologically orders the nodes of a directed graph.
+
+    Receives `edges` as a list of (from_id, to_id) pairs, where the semantics are
+    "from_id must be processed before to_id" (i.e. from_id -> to_id is a
+    dependency edge). For inheritance this is (parent -> child); for chained
+    compositions it is (whole -> part).
+
+    Returns a tuple (ordered_ids, unordered_ids):
+      - ordered_ids   : nodes in a valid topological order (dependency before dependent)
+      - unordered_ids : nodes that could never reach in-degree 0 — non-empty ONLY
+                        when the graph contains a cycle. Callers use this to detect
+                        and block circular structures.
+
+    This reproduces EXACTLY the inline Kahn algorithm previously embedded in the
+    inheritance Pass 1: node discovery order follows the edge list, in-degree
+    counts incoming dependency edges, the ready-queue is FIFO (pop(0)), and roots
+    are seeded by iterating the discovered-node set in insertion order. Preserving
+    this sequence is what keeps inheritance output byte-for-byte identical.
+    """
+    all_nodes   = set()
+    in_degree   = {}   # node -> number of unresolved predecessors
+    children_of = {}   # predecessor -> list of successors
+
+    for (from_id, to_id) in edges:
+        # Insertion order into all_nodes must mirror the original inline code,
+        # which added the dependent (child/part) before the dependency
+        # (parent/whole). Set iteration order depends on insertion order in
+        # CPython for small sets via hashing, but to be safe we reproduce the
+        # exact original sequence: dependent first, then dependency.
+        all_nodes.add(to_id)
+        all_nodes.add(from_id)
+        in_degree[to_id]   = in_degree.get(to_id, 0) + 1
+        in_degree.setdefault(from_id, 0)
+        children_of.setdefault(from_id, []).append(to_id)
+
+    queue = [n for n in all_nodes if in_degree[n] == 0]
+    ordered_ids = []
+    while queue:
+        node = queue.pop(0)
+        ordered_ids.append(node)
+        for child in children_of.get(node, []):
+            in_degree[child] -= 1
+            if in_degree[child] == 0:
+                queue.append(child)
+
+    # Any node never appended to ordered_ids is stuck in a cycle.
+    unordered_ids = [n for n in all_nodes if n not in set(ordered_ids)]
+    return ordered_ids, unordered_ids
+
 def apply_relational_rules(classes_dict, relationships_list):
     """
     Master function that iterates over all relationships and applies the
@@ -631,32 +682,13 @@ def apply_relational_rules(classes_dict, relationships_list):
     # Collect only Generalization edges
     gen_rels = [r for r in relationships_list if r['type'] == 'Generalization']
 
-    # Build in-degree map: how many parents does each child have?
-    # A node with in-degree 0 is a root (no parents among the gen_rels nodes).
-    all_nodes  = set()
-    in_degree  = {}   # child_id → number of unresolved parents
-    children_of = {}  # parent_id → list of child_ids (for propagation)
-
-    for r in gen_rels:
-        child_id  = r['source_id']
-        parent_id = r['target_id']
-        all_nodes.add(child_id)
-        all_nodes.add(parent_id)
-        in_degree[child_id]  = in_degree.get(child_id, 0) + 1
-        in_degree.setdefault(parent_id, 0)  # parents start at 0 if not seen as children
-        children_of.setdefault(parent_id, []).append(child_id)
-
-    # Kahn's algorithm: start with roots (in-degree == 0), process them,
-    # decrement children's in-degree, enqueue newly-resolved nodes.
-    queue   = [n for n in all_nodes if in_degree[n] == 0]
-    ordered_ids = []
-    while queue:
-        node = queue.pop(0)
-        ordered_ids.append(node)
-        for child in children_of.get(node, []):
-            in_degree[child] -= 1
-            if in_degree[child] == 0:
-                queue.append(child)
+    # [REFACTORED] Kahn's topological sort now lives in the shared helper
+    # _topological_order. Inheritance dependency direction is parent -> child,
+    # so we pass edges as (parent_id, child_id) = (target_id, source_id).
+    # The helper reproduces the exact node-discovery and queue behaviour of the
+    # previous inline implementation, so the resulting order is identical.
+    _gen_edges = [(r['target_id'], r['source_id']) for r in gen_rels]
+    ordered_ids, _gen_unordered = _topological_order(_gen_edges)
 
     # Build a lookup: child_id → list of parent Generalization rels
     gen_by_child = {}
@@ -820,7 +852,79 @@ def apply_relational_rules(classes_dict, relationships_list):
     # --------------------------------------------------------------------------
     # PASS 2: Resolve Standard Relationships (1:N, N:M, Associations)
     # --------------------------------------------------------------------------
-    for rel in relationships_list:
+    # [DETERMINISM FIX] Chained compositions (a "part" that is itself the "whole"
+    # of another composition) require the whole to be processed before the part,
+    # so the whole's composite PK is finalized before the part's weak-entity FK
+    # is injected. Without ordering, declaration order in the source file decides
+    # the result and can produce an FK to a not-yet-existing single PK column
+    # (MySQL errno 150). We reorder ONLY the composition relationships among
+    # themselves, topologically (whole -> part), leaving every other relationship
+    # (1:1, non-composition 1:N, N:M, association classes) in its original
+    # position. The per-relationship processing block below is UNCHANGED — only
+    # the sequence in which compositions reach it is refined.
+    #
+    # Isolation guarantee: when there are no chained compositions, the reordered
+    # list is identical to relationships_list, so non-chained models are byte-for-
+    # byte unaffected.
+
+    def _resolved_type(_r):
+        """Classify a relationship's effective type, mirroring the block below."""
+        _t = _r['type']
+        if _t == 'UndirectedAssociation':
+            _agg = _r.get('aggregation', 'none')
+            if _agg == 'composite': return 'Composition'
+            if _agg == 'shared':    return 'Aggregation'
+        return _t
+
+    def _is_composition_rel(_r):
+        # Only true many-side compositions form weak-entity chains. A composition
+        # is identified by its resolved type; cardinality is evaluated later.
+        return _resolved_type(_r) == 'Composition'
+
+    # Indices of composition relationships within relationships_list.
+    _comp_indices = [i for i, _r in enumerate(relationships_list)
+                     if _is_composition_rel(relationships_list[i])]
+
+    _pass2_order = list(relationships_list)  # default: unchanged
+
+    if len(_comp_indices) > 1:
+        # Build the whole->part dependency graph over composition edges, using the
+        # source/target class IDs. source_id = whole, target_id = part.
+        _comp_rels = [relationships_list[i] for i in _comp_indices]
+        _comp_edges = [(_r['source_id'], _r['target_id']) for _r in _comp_rels
+                       if _r['source_id'] != _r['target_id']]  # ignore self-comp
+
+        # Detect which compositions are actually chained (whole is also a part).
+        _parts = {_r['target_id'] for _r in _comp_rels}
+        _has_chain = any(_r['source_id'] in _parts for _r in _comp_rels)
+
+        if _has_chain:
+            _ordered_nodes, _unordered = _topological_order(_comp_edges)
+
+            # ---- CYCLE DETECTION (Tarefa 3) ----
+            if _unordered:
+                _cycle_names = ', '.join(sorted(
+                    classes_dict.get(_nid, {}).get('table_name', str(_nid))
+                    for _nid in _unordered))
+                raise ValueError(Msg.ERR_CIRCULAR_COMPOSITION.format(names=_cycle_names))
+
+            # Rank each node by its topological position (whole before part).
+            _rank = {nid: pos for pos, nid in enumerate(_ordered_nodes)}
+
+            # Sort the composition relationships by the whole-side rank. Stable
+            # sort preserves original relative order among compositions that share
+            # the same rank (e.g. two independent single-level compositions).
+            def _comp_sort_key(_r):
+                return _rank.get(_r['source_id'], len(_rank))
+            _sorted_comp_rels = sorted(_comp_rels, key=_comp_sort_key)
+
+            # Reinsert the sorted compositions back into their ORIGINAL slots,
+            # leaving all non-composition relationships exactly where they were.
+            _pass2_order = list(relationships_list)
+            for slot, _r in zip(_comp_indices, _sorted_comp_rels):
+                _pass2_order[slot] = _r
+
+    for rel in _pass2_order:
         rel_type = rel['type']
 
         # ----------------------------------------------------------------------
