@@ -53,7 +53,14 @@ class Msg:
         "-> Use an Undirected Association instead."
     )
     ERR_CARD_INHERITANCE = "Modeling Error: Inheritance between '{src}' and '{tgt}' cannot have numbers/cardinalities."
+
+    ERR_COMPOSITION_NM = ("Modeling Error: The composition between '{src}' and '{tgt}' has a many-to-many "
+                          "multiplicity (both ends greater than 1). A composition means the part belongs "
+                          "to exactly one whole, so it cannot be N:M. Fix: use an Aggregation or a plain "
+                          "Association if both sides can have multiple instances.")
+
     ERR_ISOLATED_CLASS = "Modeling Error: Class '{name}' is isolated. It must be connected to another class."
+
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
     
     ERR_AMBIGUOUS_REL = (
@@ -537,6 +544,15 @@ def validate_model(classes_dict, relationships_list):
                 raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
             if re.match(r'^[A-Za-z_]', card_end) and re.match(r'^[\d*]', rel.get('role_end', '')):
                 raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
+            # Composition with N:M is semantically invalid: a part belongs to exactly
+            # one whole. Block only when BOTH ends are "many" (*, n, m) — a composition
+            # with one "many" end (1—* or *—1) is a valid 1:N in either orientation.
+            if rel_type == 'Composition':
+                many_markers = ['*', 'n', 'm']
+                start_many = any(x in card_start.lower() for x in many_markers)
+                end_many   = any(x in card_end.lower() for x in many_markers)
+                if start_many and end_many:
+                    raise ValueError(Msg.ERR_COMPOSITION_NM.format(src=src_name, tgt=tgt_name))
 
         elif rel_type not in ['Annotation Edge']:
             raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(rel_type=rel_type, src=src_name, tgt=tgt_name))
