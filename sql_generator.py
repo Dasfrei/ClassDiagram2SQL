@@ -232,8 +232,30 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         # Example: RESIDENT_INTERN.NIF must exist in both STAFF(NIF) and PATIENT(NIF).
         # -----------------------------------------------------------------------
         for extra_fk in data.get('extra_fks', []):
-            col_name  = extra_fk['column_name'].upper()
             ref_table = extra_fk['references_table'].upper()
+            delete_rule = extra_fk.get('on_delete', 'restrict')
+
+            # [COMPOSITE PK SUPPORT] New multi-column format: extra_fk has a 'columns'
+            # list. Emit a single multi-column FK constraint. The legacy single-column
+            # format (with 'column_name') is preserved untouched in the else branch.
+            if 'columns' in extra_fk:
+                col_names = [c['column_name'].upper() for c in extra_fk['columns']]
+                ref_pks   = [c['references_pk'].upper() for c in extra_fk['columns']]
+                cols_str  = ", ".join(col_names)
+                refs_str  = ", ".join(ref_pks)
+                constraint_name = f"FK_{table_name}_{col_names[0]}_{ref_table}"
+                if len(constraint_name) > 63:
+                    hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
+                    constraint_name = f"{constraint_name[:56]}_{hash_str}"
+                alter_statements.append(
+                    f"alter table {table_name}\n"
+                    f"   add constraint {constraint_name} foreign key ({cols_str})\n"
+                    f"   references {ref_table}({refs_str})\n"
+                    f"   on delete {delete_rule} on update cascade\n;"
+                )
+                continue
+
+            col_name  = extra_fk['column_name'].upper()
             ref_pk    = pk_map.get(ref_table, f"{ref_table}_ID")
             # Include ref_table in name to avoid colliding with the regular
             # FK_{table}_{col} constraint already generated for the first parent.
@@ -241,7 +263,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
             if len(constraint_name) > 63:
                 hash_str = hashlib.md5(constraint_name.encode()).hexdigest()[:6]
                 constraint_name = f"{constraint_name[:56]}_{hash_str}"
-            delete_rule = extra_fk.get('on_delete', 'restrict')
             alter_statements.append(
                 f"alter table {table_name}\n"
                 f"   add constraint {constraint_name} foreign key ({col_name})\n"

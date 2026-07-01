@@ -672,6 +672,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             if parent_class and child_class:
                 parent_name     = parent_class['table_name'].upper()
                 parent_pk_type  = _get_pk_type(parent_class)
+                parent_pk_cols  = _get_pk_cols(parent_class)
                 parent_pk_name  = next(
                     (c['name'] for c in parent_class['columns'] if c.get('is_pk')),
                     f"{parent_name}_ID"
@@ -684,6 +685,71 @@ def apply_relational_rules(classes_dict, relationships_list):
                 # parents have DIFFERENT PK names (e.g. RESEARCHER.ID and DOCTOR.NIF),
                 # both passed the guard → both injected as is_pk=True → composite PK.
                 has_any_pk = any(c.get('is_pk') for c in child_class['columns'])
+
+                # [COMPOSITE PK SUPPORT] When the parent has a composite PK (2+ cols),
+                # follow a dedicated path that propagates ALL columns with a shared
+                # fk_group so the sql_generator emits one multi-column FK constraint.
+                # The single-PK path below is left EXACTLY as it was (len == 1).
+                if len(parent_pk_cols) > 1:
+                    child_pk_names = [c['name'] for c in child_class['columns']]
+                    if not has_any_pk:
+                        # First (or only) parent: propagate every PK column as PK+FK.
+                        group_id = f"inh_{parent_name}_{id(child_class)}"
+                        for offset, pk_col in enumerate(parent_pk_cols):
+                            pk_col_type = str(pk_col.get('type', 'integer')).lower()
+                            pk_col_type = pk_col_type.replace(' not null', '').replace(' null', '').strip()
+                            child_class['columns'].insert(offset, {
+                                "name": pk_col['name'],
+                                "type": f"{pk_col_type} not null",
+                                "is_pk": True,
+                                "is_fk": True,
+                                "fk_group": group_id,
+                                "references_table": parent_class['table_name'],
+                                "references_pk": pk_col['name']
+                            })
+                    elif not any(pc['name'] in child_pk_names for pc in parent_pk_cols):
+                        # Multiple inheritance with a composite-PK second parent whose
+                        # column names differ from the existing ones: add them as plain
+                        # multi-column FK (is_pk=False), mirroring the single-PK Case A.
+                        user_defined_pks = [
+                            c for c in child_class['columns']
+                            if c.get('is_pk') and not c.get('is_fk')
+                        ]
+                        if user_defined_pks:
+                            raise ValueError(Msg.ERR_CONFLICTING_PK.format(
+                                name=child_class['table_name'],
+                                inherited=parent_pk_cols[0]['name'],
+                                user_col=user_defined_pks[0]['name'].lower()
+                            ))
+                        group_id = f"inhfk_{parent_name}_{id(child_class)}"
+                        for pk_col in parent_pk_cols:
+                            pk_col_type = str(pk_col.get('type', 'integer')).lower()
+                            pk_col_type = pk_col_type.replace(' not null', '').replace(' null', '').strip()
+                            fk_col_name = _get_safe_column_name(
+                                child_class, f"FK_{parent_name}_{pk_col['name']}", warnings_list
+                            )
+                            child_class['columns'].append({
+                                "name": fk_col_name,
+                                "type": f"{pk_col_type} not null",
+                                "is_pk": False,
+                                "is_fk": True,
+                                "fk_group": group_id,
+                                "references_table": parent_class['table_name'],
+                                "references_pk": pk_col['name']
+                            })
+                    else:
+                        # Diamond with composite ancestor PK: columns already exist;
+                        # register a multi-column extra_fk (list of column pairs).
+                        child_class.setdefault('extra_fks', []).append({
+                            "columns": [
+                                {"column_name": pc['name'], "references_pk": pc['name']}
+                                for pc in parent_pk_cols
+                            ],
+                            "references_table": parent_class['table_name'],
+                            "on_delete": "restrict"
+                        })
+                    continue  # composite path handled; skip the single-PK logic below
+
                 if not has_any_pk:
                     # First (or only) parent: inject as PK+FK — this becomes the
                     # child's primary key and FK spine.
