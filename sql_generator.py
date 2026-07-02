@@ -506,3 +506,133 @@ def save_sql_file(sql_content, filename="database_schema.sql"):
     with open(filename, "w", encoding="utf-8") as f:
         f.write(sql_content)
     print(f"\n[SUCCESS] SQL script saved as: {filename}")
+
+# ==============================================================================
+# SAFETY NET — Foreign Key integrity check (passive, warning-only).
+# Runs after SQL generation. Parses the emitted DDL and confirms that every FK
+# references columns that exist and form the target's primary key (or an exact
+# unique key). Any inconsistency (e.g. an obsolete FK to a column that no longer
+# exists after composite-PK propagation) is reported as a warning in the audit
+# report — the SQL is NOT altered and generation is NOT blocked. This turns a
+# would-be silent invalid-SQL failure into a clear, actionable warning.
+# ==============================================================================
+
+def _fk_iter_create_bodies(sql):
+    for m in re.finditer(r'create\s+table\s+(\w+)\s*\(', sql, re.IGNORECASE):
+        tname = m.group(1).upper()
+        i = m.end(); depth = 1; start = i
+        while i < len(sql) and depth > 0:
+            if sql[i] == '(': depth += 1
+            elif sql[i] == ')': depth -= 1
+            i += 1
+        yield tname, sql[start:i-1]
+
+
+def _fk_split_top_level(body):
+    parts = []; buf = ''; depth = 0
+    for ch in body:
+        if ch == '(': depth += 1
+        elif ch == ')': depth -= 1
+        if ch == ',' and depth == 0:
+            parts.append(buf); buf = ''
+        else:
+            buf += ch
+    if buf.strip(): parts.append(buf)
+    return parts
+
+
+def _fk_parse_tables(sql):
+    tables = {}
+    for tname, body in _fk_iter_create_bodies(sql):
+        cols = []; pk = []; uniques = []
+        for line in _fk_split_top_level(body):
+            line = line.strip(); low = line.lower()
+            pkm = re.search(r'primary\s+key\s*\(([^)]*)\)', low)
+            if pkm:
+                pk = [c.strip().upper() for c in pkm.group(1).split(',') if c.strip()]
+                continue
+            um = re.search(r'unique\s*\(([^)]*)\)', low)
+            if um and 'constraint' in low:
+                uniques.append({c.strip().upper() for c in um.group(1).split(',') if c.strip()})
+                continue
+            if low.startswith(('constraint', 'foreign key', 'primary key', 'unique')):
+                continue
+            cm = re.match(r'(\w+)\s+', line)
+            if cm:
+                cn = cm.group(1).upper(); cols.append(cn)
+                if re.search(r'\bunique\b', low):
+                    uniques.append({cn})
+        tables[tname] = {"cols": set(cols), "pk": pk, "unique": uniques}
+    return tables
+
+
+def _fk_parse_fks(sql):
+    fks = []
+    for m in re.finditer(
+        r'alter\s+table\s+(\w+)\s+add\s+constraint\s+\w+\s+foreign\s+key\s*\(([^)]*)\)\s*references\s+(\w+)\s*\(([^)]*)\)',
+        sql, re.IGNORECASE | re.DOTALL):
+        fks.append((m.group(1).upper(),
+                    [c.strip().upper() for c in m.group(2).split(',') if c.strip()],
+                    m.group(3).upper(),
+                    [c.strip().upper() for c in m.group(4).split(',') if c.strip()]))
+    for origem, body in _fk_iter_create_bodies(sql):
+        for fm in re.finditer(
+            r'foreign\s+key\s*\(([^)]*)\)\s*references\s+(\w+)\s*\(([^)]*)\)',
+            body, re.IGNORECASE):
+            fks.append((origem,
+                        [c.strip().upper() for c in fm.group(1).split(',') if c.strip()],
+                        fm.group(2).upper(),
+                        [c.strip().upper() for c in fm.group(3).split(',') if c.strip()]))
+    return fks
+
+
+def check_fk_integrity(sql):
+    """Passive FK integrity check. Returns a list of warning strings (formatted
+    with Msg.WARN_FK_INTEGRITY). Empty list means no problems. Never raises,
+    never alters the SQL."""
+    warnings = []
+    if not sql or not sql.strip():
+        return warnings
+    try:
+        tables = _fk_parse_tables(sql)
+        fks = _fk_parse_fks(sql)
+    except Exception:
+        return warnings  # parsing failure must never break generation
+
+    # Duplicate columns within a table (MySQL error 1060) — catches the C10
+    # pattern (self-referencing N:M on a composite-PK class colliding names).
+    from collections import Counter
+    try:
+        for tname, body in _fk_iter_create_bodies(sql):
+            names = []
+            for line in _fk_split_top_level(body):
+                line = line.strip(); low = line.lower()
+                if low.startswith(('constraint', 'primary key', 'foreign key', 'unique')):
+                    continue
+                cm = re.match(r'(\w+)\s+', line)
+                if cm:
+                    names.append(cm.group(1).upper())
+            dups = [c for c, n in Counter(names).items() if n > 1]
+            if dups:
+                warnings.append(Msg.WARN_FK_INTEGRITY.format(
+                    table=tname, ref_table=tname, ref_col="duplicate column(s): " + ", ".join(dups)))
+    except Exception:
+        pass
+
+    for (origem, cols_o, alvo, cols_a) in fks:
+        if alvo not in tables:
+            warnings.append(Msg.WARN_FK_INTEGRITY.format(
+                table=origem, ref_table=alvo, ref_col=",".join(cols_a)))
+            continue
+        target_cols = tables[alvo]["cols"]
+        missing = [c for c in cols_a if c not in target_cols]
+        if missing:
+            warnings.append(Msg.WARN_FK_INTEGRITY.format(
+                table=origem, ref_table=alvo, ref_col=",".join(missing)))
+            continue
+        pk = tables[alvo]["pk"]; uni = tables[alvo]["unique"]
+        set_a = set(cols_a)
+        if not (set_a == set(pk) or any(set_a == u for u in uni)):
+            warnings.append(Msg.WARN_FK_INTEGRITY.format(
+                table=origem, ref_table=alvo, ref_col=",".join(cols_a)))
+    return warnings

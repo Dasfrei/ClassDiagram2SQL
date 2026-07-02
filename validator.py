@@ -71,6 +71,16 @@ class Msg:
         "-> Fix: break the cycle — at least one of these relationships should be a "
         "plain association or aggregation, not a composition."
     )
+
+    ERR_CIRCULAR_DEPENDENCY = (
+        "Modeling Error: Circular key dependency detected among classes: {names}.\n"
+        "-> These classes form a cycle in which each depends on the composite "
+        "primary key of the next — through compositions (weak entities) and/or "
+        "association classes — so no class's key can be formed first.\n"
+        "-> Fix: break the cycle — at least one of these relationships should not "
+        "propagate a key (e.g. a plain association instead of a composition, or "
+        "an independent primary key on one of the classes)."
+    )
     
     ERR_AMBIGUOUS_REL = (
         "Modeling Error: Multiple lines between '{c1}' and '{c2}' require distinct Role Names.\n"
@@ -167,6 +177,10 @@ class Msg:
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
+
+    WARN_FK_INTEGRITY = ("[Integrity Check] Foreign key on table '{table}' references "
+                         "'{ref_table}({ref_col})', which is not a valid primary/unique "
+                         "key of that table. The generated SQL may fail to execute.")
 
     ERR_MULTIPLE_PKS = (
     "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"

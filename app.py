@@ -98,6 +98,12 @@ def convert_xml():
                 dialect=chosen_dialect
             )
             global_warnings.extend(sql_warnings)
+
+            # SAFETY NET: passive FK integrity check over the generated SQL.
+            # Adds warnings to the audit report if any FK references a
+            # non-existent target column; does NOT alter the SQL or block.
+            fk_integrity_warnings = sql_generator.check_fk_integrity(sql_code)
+            global_warnings.extend(fk_integrity_warnings)
             
             # GENERATE AUDIT
             audit_text = sql_generator.generate_audit_report(

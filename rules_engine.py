@@ -285,6 +285,27 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         counter += 1
     new_table_id = f"junction_{table_name}"
 
+    # [C10 FIX] For a self-referencing junction with a COMPOSITE PK, both sides
+    # reference the same class with the same PK columns, so the composite branch
+    # below would emit identical column names (MySQL error 1060, duplicate
+    # column). Mirror what the simple branch already does for self-references:
+    # qualify each side with its role name when present, else with a _1/_2
+    # suffix. These qualifiers are used ONLY in the composite self-ref case; the
+    # non-self, single-side composite naming is unchanged.
+    _self_ref = (source_id == target_id)
+    _side1_role = role_start.upper() if (role_start and _self_ref) else ""
+    _side2_role = role_end.upper() if (role_end and _self_ref) else ""
+
+    def _composite_fk_name(side, cls_name, pk_col_name):
+        """Distinct FK column name for a composite side.
+        side: 1 (source) or 2 (target). Only self-refs need disambiguation."""
+        if not _self_ref:
+            return f"FK_{cls_name}_{pk_col_name}"
+        _role = _side1_role if side == 1 else _side2_role
+        if _role:
+            return f"FK_{_role}_{cls_name}_{pk_col_name}"
+        return f"FK_{cls_name}_{pk_col_name}_{side}"
+
     # Build junction columns — support composite PK on either side
     junction_columns = []
 
@@ -295,7 +316,7 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
             pk_raw_type = str(pk_col.get('type', 'integer')).lower()
             pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
             junction_columns.append({
-                "name": f"FK_{s_name}_{pk_col_name}",
+                "name": _composite_fk_name(1, s_name, pk_col_name),
                 "type": f"{pk_type} not null",
                 "is_fk": True,
                 "fk_group": group_id,
@@ -322,7 +343,7 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
             pk_raw_type = str(pk_col.get('type', 'integer')).lower()
             pk_type = pk_raw_type.replace(' not null', '').replace(' null', '').strip()
             junction_columns.append({
-                "name": f"FK_{t_name}_{pk_col_name}",
+                "name": _composite_fk_name(2, t_name, pk_col_name),
                 "type": f"{pk_type} not null",
                 "is_fk": True,
                 "fk_group": group_id,
@@ -852,20 +873,33 @@ def apply_relational_rules(classes_dict, relationships_list):
     # --------------------------------------------------------------------------
     # PASS 2: Resolve Standard Relationships (1:N, N:M, Associations)
     # --------------------------------------------------------------------------
-    # [DETERMINISM FIX] Chained compositions (a "part" that is itself the "whole"
-    # of another composition) require the whole to be processed before the part,
-    # so the whole's composite PK is finalized before the part's weak-entity FK
-    # is injected. Without ordering, declaration order in the source file decides
-    # the result and can produce an FK to a not-yet-existing single PK column
-    # (MySQL errno 150). We reorder ONLY the composition relationships among
-    # themselves, topologically (whole -> part), leaving every other relationship
-    # (1:1, non-composition 1:N, N:M, association classes) in its original
-    # position. The per-relationship processing block below is UNCHANGED — only
-    # the sequence in which compositions reach it is refined.
+    # [DETERMINISM FIX — GLOBAL DEPENDENCY ORDERING] A relationship must be
+    # processed only after every relationship that finalizes a composite PK it
+    # reads. Two kinds of relationship finalize a composite PK "late":
+    #   (P1) a 1:N composition turns its `target` (the part) into a weak entity
+    #        whose PK is the whole's FK(s) plus a discriminator;
+    #   (P2) an N:M carrying an association class turns that association class
+    #        into a table whose PK is the composite FKs of the two linked ends.
+    # Any relationship that READS the PK of such a class (to build its own FK)
+    # must run after the producer. Which side a relationship reads is fixed by
+    # the direction of its inject_foreign_key / create_junction_table call:
+    #   Composition / 1:N  -> reads the source (the "1"/whole)
+    #   1:1                -> reads the source
+    #   N:1                -> reads the target (the "1"); the FK goes INTO the
+    #                         source, so a weak entity on the "many" side is NOT
+    #                         read and creates no dependency (the imune case)
+    #   N:M                -> reads BOTH ends
+    #   composition whose whole is an association class -> reads that AC (P2)
     #
-    # Isolation guarantee: when there are no chained compositions, the reordered
-    # list is identical to relationships_list, so non-chained models are byte-for-
-    # byte unaffected.
+    # We build a directed graph over relationships (nodes = edge_id) with edges
+    # "producer -> reader", topologically sort it with the shared Kahn helper,
+    # and iterate Pass 2 in that order. The per-relationship processing block
+    # below is UNCHANGED — only the iteration order is refined. This subsumes the
+    # earlier composition->composition ordering (those are now P1 edges).
+    #
+    # Isolation: relationships with no dependency edge keep their original
+    # relative order (stable sort on (topo_rank, original_index)), so models
+    # without the late-PK pattern are byte-for-byte identical.
 
     def _resolved_type(_r):
         """Classify a relationship's effective type, mirroring the block below."""
@@ -876,53 +910,92 @@ def apply_relational_rules(classes_dict, relationships_list):
             if _agg == 'shared':    return 'Aggregation'
         return _t
 
-    def _is_composition_rel(_r):
-        # Only true many-side compositions form weak-entity chains. A composition
-        # is identified by its resolved type; cardinality is evaluated later.
-        return _resolved_type(_r) == 'Composition'
+    def _is_many_card(_c):
+        _c = (_c or '').strip().lower()
+        return _c in ('*', 'n', 'm') or _c.endswith('..*') or _c.endswith('..n') or _c.endswith('..m')
 
-    # Indices of composition relationships within relationships_list.
-    _comp_indices = [i for i, _r in enumerate(relationships_list)
-                     if _is_composition_rel(relationships_list[i])]
+    def _reads_pk_classes(_r):
+        """Set of class ids whose PK this relationship reads to build its FK."""
+        _t = _r['type']
+        if _t == 'Annotation Edge':
+            return set()  # metadata only; the carrying N:M is the reader/producer
+        _rt = _resolved_type(_r)
+        _cs = _r.get('cardinality_start', '')
+        _ce = _r.get('cardinality_end', '')
+        if _rt in ('Composition', 'Aggregation'):
+            return {_r['source_id']}                          # reads whole (source)
+        if _rt in ('UndirectedAssociation', 'Association', 'DirectedAssociation'):
+            if _is_many_card(_cs) and _is_many_card(_ce):
+                return {_r['source_id'], _r['target_id']}      # N:M reads both
+            if _cs in ('1', '0..1', '') and _is_many_card(_ce):
+                return {_r['source_id']}                        # 1:N reads the "1" (source)
+            if _is_many_card(_cs) and _ce in ('1', '0..1', ''):
+                return {_r['target_id']}                        # N:1 reads the "1" (target)
+            if _cs in ('1', '0..1') and _ce in ('1', '0..1'):
+                return {_r['source_id']}                        # 1:1 reads source
+        return set()
+
+    # Map each N:M edge that carries an association class -> the AC class id.
+    _assoc_map = {}
+    for _r in relationships_list:
+        if _r['type'] == 'Annotation Edge':
+            _assoc_map[_r['source_id']] = _r['target_id']
+
+    # Producers of a late composite PK: class id -> edge_id that finalizes it.
+    _pk_producer = {}
+    for _r in relationships_list:
+        # (P1) 1:N composition makes its target a weak entity
+        if _resolved_type(_r) == 'Composition' and _r['source_id'] != _r['target_id']:
+            if _is_many_card(_r.get('cardinality_end', '')):
+                _pk_producer[_r['target_id']] = _r['edge_id']
+        # (P2) N:M carrying an association class produces that AC's composite PK
+        _acid = _assoc_map.get(_r.get('edge_id'))
+        if _acid:
+            _pk_producer[_acid] = _r['edge_id']
+
+    # Build dependency edges producer_edge -> reader_edge.
+    _dep_edges = []
+    for _r in relationships_list:
+        _r_edge = _r['edge_id']
+        # reader reads the PK of a class finalized by another relationship
+        for _cls in _reads_pk_classes(_r):
+            _p = _pk_producer.get(_cls)
+            if _p and _p != _r_edge:
+                _dep_edges.append((_p, _r_edge))
+        # a composition whose whole (source) is an association class depends on
+        # the N:M that produces that AC — covered above because that composition
+        # reads its source, which is the AC, whose producer is in _pk_producer.
 
     _pass2_order = list(relationships_list)  # default: unchanged
 
-    if len(_comp_indices) > 1:
-        # Build the whole->part dependency graph over composition edges, using the
-        # source/target class IDs. source_id = whole, target_id = part.
-        _comp_rels = [relationships_list[i] for i in _comp_indices]
-        _comp_edges = [(_r['source_id'], _r['target_id']) for _r in _comp_rels
-                       if _r['source_id'] != _r['target_id']]  # ignore self-comp
+    if _dep_edges:
+        _ordered_edges, _unordered_edges = _topological_order(_dep_edges)
 
-        # Detect which compositions are actually chained (whole is also a part).
-        _parts = {_r['target_id'] for _r in _comp_rels}
-        _has_chain = any(_r['source_id'] in _parts for _r in _comp_rels)
+        # ---- CYCLE DETECTION (generalized) ----
+        if _unordered_edges:
+            # A cycle may now involve compositions, associations and association
+            # classes, so identify the classes touched by the cyclic edges and
+            # raise the generalized dependency-cycle error.
+            _by_edge = {_r['edge_id']: _r for _r in relationships_list}
+            _cycle_class_ids = set()
+            for _eid in _unordered_edges:
+                _rr = _by_edge.get(_eid)
+                if _rr:
+                    _cycle_class_ids.add(_rr['source_id'])
+                    _cycle_class_ids.add(_rr['target_id'])
+            _cycle_names = ', '.join(sorted(
+                classes_dict.get(_cid, {}).get('table_name', str(_cid))
+                for _cid in _cycle_class_ids
+                if _cid in classes_dict))
+            raise ValueError(Msg.ERR_CIRCULAR_DEPENDENCY.format(names=_cycle_names))
 
-        if _has_chain:
-            _ordered_nodes, _unordered = _topological_order(_comp_edges)
-
-            # ---- CYCLE DETECTION (Tarefa 3) ----
-            if _unordered:
-                _cycle_names = ', '.join(sorted(
-                    classes_dict.get(_nid, {}).get('table_name', str(_nid))
-                    for _nid in _unordered))
-                raise ValueError(Msg.ERR_CIRCULAR_COMPOSITION.format(names=_cycle_names))
-
-            # Rank each node by its topological position (whole before part).
-            _rank = {nid: pos for pos, nid in enumerate(_ordered_nodes)}
-
-            # Sort the composition relationships by the whole-side rank. Stable
-            # sort preserves original relative order among compositions that share
-            # the same rank (e.g. two independent single-level compositions).
-            def _comp_sort_key(_r):
-                return _rank.get(_r['source_id'], len(_rank))
-            _sorted_comp_rels = sorted(_comp_rels, key=_comp_sort_key)
-
-            # Reinsert the sorted compositions back into their ORIGINAL slots,
-            # leaving all non-composition relationships exactly where they were.
-            _pass2_order = list(relationships_list)
-            for slot, _r in zip(_comp_indices, _sorted_comp_rels):
-                _pass2_order[slot] = _r
+        # Topological rank per edge_id; relationships not in the graph get a
+        # sentinel rank so the stable sort keeps their original relative order.
+        _rank = {eid: pos for pos, eid in enumerate(_ordered_edges)}
+        _sentinel = -1  # unranked rels sort before ranked ones but keep orig order
+        _pass2_order = [r for _i, r in sorted(
+            enumerate(relationships_list),
+            key=lambda ir: (_rank.get(ir[1]['edge_id'], _sentinel), ir[0]))]
 
     for rel in _pass2_order:
         rel_type = rel['type']
