@@ -624,6 +624,17 @@ def check_fk_integrity(sql):
             warnings.append(Msg.WARN_FK_INTEGRITY.format(
                 table=origem, ref_table=alvo, ref_col=",".join(cols_a)))
             continue
+        # A referenced-column list with repeats (e.g. references T(A, B, A, B))
+        # is invalid even though the set of columns matches the PK. This happens
+        # when two FK sides are wrongly fused into one group. Set-based checks
+        # miss it, so test the raw list for duplicates explicitly.
+        if len(cols_a) != len(set(cols_a)):
+            from collections import Counter
+            _dups = [c for c, n in Counter(cols_a).items() if n > 1]
+            warnings.append(Msg.WARN_FK_INTEGRITY.format(
+                table=origem, ref_table=alvo,
+                ref_col="repeated column(s): " + ", ".join(_dups)))
+            continue
         target_cols = tables[alvo]["cols"]
         missing = [c for c in cols_a if c not in target_cols]
         if missing:

@@ -310,7 +310,13 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
     junction_columns = []
 
     if len(s_pk_cols) > 1:
-        group_id = f"fkg_{s_name}_{new_table_id}"
+        # [C10 FIX part 2] In a self-reference s_name == t_name and new_table_id
+        # is identical, so a plain fkg_{name}_{table_id} would collide with the
+        # target side, fusing both sides into ONE composite FK group. The
+        # generator would then emit a single constraint referencing the target's
+        # PK twice (references T(A, B, A, B)) — invalid SQL. Qualify the group by
+        # side, mirroring _composite_fk_name, so each side gets its own FK.
+        group_id = f"fkg_{s_name}_1_{new_table_id}" if _self_ref else f"fkg_{s_name}_{new_table_id}"
         for pk_col in s_pk_cols:
             pk_col_name = pk_col['name']
             pk_raw_type = str(pk_col.get('type', 'integer')).lower()
@@ -337,7 +343,10 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         })
 
     if len(t_pk_cols) > 1:
-        group_id = f"fkg_{t_name}_{new_table_id}"
+        # [C10 FIX part 2] See the source-side note above: qualify by side so a
+        # self-reference produces two distinct FK groups (one per side) instead
+        # of one fused group referencing the PK twice.
+        group_id = f"fkg_{t_name}_2_{new_table_id}" if _self_ref else f"fkg_{t_name}_{new_table_id}"
         for pk_col in t_pk_cols:
             pk_col_name = pk_col['name']
             pk_raw_type = str(pk_col.get('type', 'integer')).lower()
