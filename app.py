@@ -104,6 +104,12 @@ def convert_xml():
             # non-existent target column; does NOT alter the SQL or block.
             fk_integrity_warnings = sql_generator.check_fk_integrity(sql_code)
             global_warnings.extend(fk_integrity_warnings)
+
+            # SAFETY NET: passive identifier-length check. Warns (in the audit
+            # report) about column/table/constraint names that exceed the
+            # selected dialect's identifier limit. Does NOT alter the SQL or block.
+            length_warnings = sql_generator.check_identifier_lengths(sql_code, chosen_dialect)
+            global_warnings.extend(length_warnings)
             
             # GENERATE AUDIT
             audit_text = sql_generator.generate_audit_report(

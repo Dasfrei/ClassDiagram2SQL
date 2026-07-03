@@ -647,3 +647,73 @@ def check_fk_integrity(sql):
             warnings.append(Msg.WARN_FK_INTEGRITY.format(
                 table=origem, ref_table=alvo, ref_col=",".join(cols_a)))
     return warnings
+
+
+# ==============================================================================
+# SAFETY NET — Identifier length check (passive, warning-only).
+# Runs after SQL generation. The existing truncation mechanism only shortens
+# CONSTRAINT names; column names built by composite-PK propagation (e.g.
+# FK_SUPERVISAO_FK_COORDENACAO_..._SEQUENCE_NUMBER) can exceed the dialect's
+# identifier limit (MySQL/MariaDB: 64) with no shortening, producing DDL the
+# engine rejects. This check reports such identifiers in the audit report; it
+# does NOT alter the SQL (shortening column names risks column<->FK name
+# inconsistency) and does NOT block generation.
+# ==============================================================================
+
+# Identifier length limits per dialect.
+#   MySQL / MariaDB: 64 characters.
+#   ANSI SQL (SQL:1999+): 128 characters for regular identifiers.
+_IDENTIFIER_LIMITS = {
+    "mysql": 64,
+    "ansi": 128,
+}
+
+
+def check_identifier_lengths(sql, dialect="ansi"):
+    """Passive identifier-length check. Returns a list of warning strings
+    (formatted with Msg.WARN_IDENTIFIER_LENGTH). Empty list means no problems.
+    Never raises, never alters the SQL."""
+    warnings = []
+    if not sql or not sql.strip():
+        return warnings
+    limit = _IDENTIFIER_LIMITS.get((dialect or "ansi").lower(),
+                                   _IDENTIFIER_LIMITS["ansi"])
+
+    offenders = []  # (identifier, kind, length)
+    seen = set()
+
+    def _record(name, kind):
+        if not name:
+            return
+        key = (name.upper(), kind)
+        if key in seen:
+            return
+        if len(name) > limit:
+            seen.add(key)
+            offenders.append((name, kind, len(name)))
+
+    try:
+        # Table names and their column names.
+        for m in re.finditer(r'create\s+table\s+(\w+)\s*\(', sql, re.IGNORECASE):
+            _record(m.group(1), "table")
+        for tname, body in _fk_iter_create_bodies(sql):
+            for line in _fk_split_top_level(body):
+                line = line.strip()
+                low = line.lower()
+                if low.startswith(('constraint', 'primary key', 'foreign key', 'unique')):
+                    continue
+                cm = re.match(r'(\w+)\s+', line)
+                if cm:
+                    _record(cm.group(1), "column")
+        # Constraint names (these are normally truncated, but check anyway).
+        for m in re.finditer(r'constraint\s+(\w+)\s+', sql, re.IGNORECASE):
+            _record(m.group(1), "constraint")
+    except Exception:
+        return warnings  # parsing failure must never break generation
+
+    if offenders:
+        details = "; ".join(f"{name} ({kind}, {length} chars)"
+                            for name, kind, length in offenders)
+        warnings.append(Msg.WARN_IDENTIFIER_LENGTH.format(
+            limit=limit, dialect=(dialect or "ansi").upper(), details=details))
+    return warnings

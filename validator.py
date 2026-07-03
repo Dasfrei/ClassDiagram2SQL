@@ -182,6 +182,11 @@ class Msg:
                          "'{ref_table}({ref_col})', which is not a valid primary/unique "
                          "key of that table. The generated SQL may fail to execute.")
 
+    WARN_IDENTIFIER_LENGTH = ("[Name Too Long] The following identifier(s) exceed the "
+                              "{limit}-character limit for {dialect} and may be rejected: "
+                              "{details}. Consider shortening the class names or reducing "
+                              "the composition-chain depth.")
+
     ERR_MULTIPLE_PKS = (
     "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"
     "-> This tool requires a single-column Primary Key so tables can be cleanly referenced by Foreign Keys.\n"
