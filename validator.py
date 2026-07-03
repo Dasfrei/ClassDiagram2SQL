@@ -35,6 +35,17 @@ class Msg:
     "-> Fix: Remove 'pk_{user_col}' from '{name}' and let it inherit the PK from the parent class."
     )
 
+    ERR_HYBRID_PK = (
+    "Modeling Error: Class '{name}' has a hybrid Primary Key from two incompatible sources.\n"
+    "-> It is a subclass (inherits its identity from parent '{parent}').\n"
+    "-> It is also the part of a composition (becomes a weak entity of '{whole}'), "
+    "which would add the whole's key to its PK.\n"
+    "A class cannot take its identity simultaneously from inheritance and from "
+    "existence-dependence on a whole.\n"
+    "-> Fix: choose one — either remove the generalization (let it be a plain weak "
+    "entity) or model the link to '{whole}' as a plain association instead of a composition."
+    )
+
     ERR_FK_TYPE_MISMATCH = (
         "Modeling Error: Type mismatch in Association Class '{table}'.\n"
         "-> Your attribute '{col}' is typed as '{user_type}'.\n"
@@ -584,6 +595,55 @@ def validate_model(classes_dict, relationships_list):
 
         elif rel_type not in ['Annotation Edge']:
             raise ValueError(Msg.ERR_UNSUPPORTED_REL.format(rel_type=rel_type, src=src_name, tgt=tgt_name))
+
+    # [HYBRID PK DETECTION] A class cannot take its identity both from inheritance
+    # and from existence-dependence on a whole. This happens when a class is
+    # simultaneously a SUBCLASS (source of a Generalization -> inherits the
+    # parent's PK) and the PART of a non-self 1:N composition (target of a
+    # Composition whose "many" end makes it a weak entity, adding the whole's key
+    # to its PK). The result is a hybrid PK (inherited key + weak-entity FK).
+    #
+    # This is decided purely from the relationships, so it does NOT overlap with
+    # ERR_CONFLICTING_PK (which fires for a subclass with a user-defined pk_).
+    # It also does NOT catch the legitimate cases:
+    #   - a subclass targeted by a plain association (FK not promoted to PK);
+    #   - a weak entity that is not a subclass (normal composition);
+    #   - a subclass whose SUPERCLASS is itself a weak entity — the subclass
+    #     inherits a composite PK by inheritance but is not itself the part of a
+    #     composition, so it is not in `weak_parts` (this is the FCP pattern and
+    #     must pass).
+    def _hybrid_resolved_type(_r):
+        _t = _r.get('type')
+        if _t == 'UndirectedAssociation':
+            _agg = _r.get('aggregation', 'none')
+            if _agg == 'composite': return 'Composition'
+            if _agg == 'shared':    return 'Aggregation'
+        return _t
+
+    def _hybrid_is_many(_card):
+        _c = (_card or '').strip().lower()
+        return _c in ('*', 'n', 'm') or _c.endswith('..*') or _c.endswith('..n') or _c.endswith('..m')
+
+    _subclass_ids = {r.get('source_id') for r in relationships_list
+                     if r.get('type') == 'Generalization'}
+    _weak_part_ids = {r.get('target_id') for r in relationships_list
+                      if _hybrid_resolved_type(r) == 'Composition'
+                      and r.get('source_id') != r.get('target_id')
+                      and _hybrid_is_many(r.get('cardinality_end', ''))}
+    for _cid in (_subclass_ids & _weak_part_ids):
+        if _cid not in classes_dict:
+            continue
+        _name = classes_dict[_cid].get('table_name', 'Unknown')
+        _parent = next((classes_dict.get(r.get('target_id'), {}).get('table_name', '?')
+                        for r in relationships_list
+                        if r.get('type') == 'Generalization' and r.get('source_id') == _cid), '?')
+        _whole = next((classes_dict.get(r.get('source_id'), {}).get('table_name', '?')
+                       for r in relationships_list
+                       if _hybrid_resolved_type(r) == 'Composition'
+                       and r.get('target_id') == _cid
+                       and r.get('source_id') != r.get('target_id')
+                       and _hybrid_is_many(r.get('cardinality_end', ''))), '?')
+        raise ValueError(Msg.ERR_HYBRID_PK.format(name=_name, parent=_parent, whole=_whole))
 
     isolated = [
         classes_dict[n]['table_name']
