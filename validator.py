@@ -635,7 +635,13 @@ def validate_model(classes_dict, relationships_list):
             # Composition with N:M is semantically invalid: a part belongs to exactly
             # one whole. Block only when BOTH ends are "many" (*, n, m) — a composition
             # with one "many" end (1—* or *—1) is a valid 1:N in either orientation.
-            if rel_type == 'Composition':
+            # BOUML expresses composition as UndirectedAssociation + aggregation='composite'
+            # rather than a distinct 'Composition' type, so resolve the aggregation here to
+            # make this check fire for both parsers (Signavio emits 'Composition' directly).
+            _resolved_type = rel_type
+            if rel_type == 'UndirectedAssociation' and rel.get('aggregation', 'none') == 'composite':
+                _resolved_type = 'Composition'
+            if _resolved_type == 'Composition':
                 start_many = is_many(card_start)
                 end_many   = is_many(card_end)
                 if start_many and end_many:
