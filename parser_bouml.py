@@ -249,8 +249,12 @@ def parse_relationships(file_path):
                     
                     lower_node = _find_child_by_tag(elem, 'lowerValue')
                     upper_node = _find_child_by_tag(elem, 'upperValue')
-                    lower = lower_node.attrib.get('value', '1') if lower_node is not None else '1'
-                    upper = upper_node.attrib.get('value', '1') if upper_node is not None else '1'
+                    # Do not invent a default multiplicity. If an end has no
+                    # lower/upper value in the XMI, leave it empty so the validator
+                    # raises ERR_MISSING_CARD, matching the Signavio parser (which
+                    # also yields '' for an absent cardinality).
+                    lower = lower_node.attrib.get('value', '') if lower_node is not None else ''
+                    upper = upper_node.attrib.get('value', '') if upper_node is not None else ''
                     
                     if assoc_id not in association_ends: association_ends[assoc_id] = []
                     association_ends[assoc_id].append({
@@ -329,6 +333,10 @@ def parse_relationships(file_path):
 
     # 5. Reconstruct the Universal Relationships
     def format_card(lower, upper):
+                # An absent end (empty lower or upper) means the cardinality was
+                # not defined; return '' so the validator raises ERR_MISSING_CARD
+                # instead of producing a malformed value like '1..'.
+                if not lower or not upper: return ''
                 if lower == upper: return lower
                 if upper == '*': return '*' if lower == '0' else f"{lower}..*"
                 return f"{lower}..{upper}"
