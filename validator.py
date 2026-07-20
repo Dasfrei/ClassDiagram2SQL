@@ -3,9 +3,55 @@
 # ==============================================================================
 import re
 
+
+def is_many(card):
+    """Shared 'many-side' test for a UML multiplicity, used by the validator and
+    the rules engine. True for '*', 'n', 'm', ranges ending in those, and finite
+    counts/upper bounds > 1 ('6', '3..5'). '0' and '1' are not many."""
+    c = (card or '').strip().lower()
+    if c in ('*', 'n', 'm') or c.endswith('..*') or c.endswith('..n') or c.endswith('..m'):
+        return True
+    if '..' in c:
+        upper = c.split('..')[-1].strip()
+        if upper.isdigit() and int(upper) > 1:
+            return True
+    if c.isdigit() and int(c) > 1:
+        return True
+    return False
+
+
+def has_finite_bound(card):
+    """True if the multiplicity has a finite numeric bound SQL can't enforce
+    ('6', '2..8'). Unbounded forms ('*', '1..*') return False. Drives WARN_CARDINALITY."""
+    c = (card or '').strip().lower()
+    if not c:
+        return False
+    if c in ('*', 'n', 'm') or c.endswith('..*') or c.endswith('..n') or c.endswith('..m'):
+        return False
+    if '..' in c:
+        upper = c.split('..')[-1].strip()
+        return upper.isdigit() and int(upper) > 1
+    return c.isdigit() and int(c) > 1
+
+
+def describe_cardinality_mapping(card_start, card_end, is_self=False):
+    """Describe how a relationship with finite bounds is mapped: '1'--'8' -> 1:N,
+    '8'--'1' -> N:1, '4'--'8' -> N:M. Only the many/one shape is used, not the numbers."""
+    ms, me = is_many(card_start), is_many(card_end)
+    scope = "reflexive " if is_self else ""
+    if ms and me:
+        shape = "N:M" if not is_self else "reflexive N:M"
+        return f"{shape} (a junction table is created)"
+    if (not ms) and me:
+        return f"{scope}1:N (a foreign key is added on the '{card_end}' side)"
+    if ms and (not me):
+        return f"{scope}N:1 (a foreign key is added on the '{card_start}' side)"
+    return f"{scope}1:1 (a foreign key with a UNIQUE constraint is added)"
+
+
 class Msg:
     """ Centralized Message Registry for all Errors and Warnings in the system """
-    
+
     # ------------------ CRITICAL ERRORS (Halt Execution) ------------------
     ERR_EMPTY_MODEL = "Modeling Error: No UML classes found in the diagram."
     ERR_UNNAMED_CLASS = "Modeling Error: Class (ID: {id}) has no name. Every class needs a name."
@@ -184,6 +230,9 @@ class Msg:
     )
     WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
     WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
+    WARN_CARDINALITY = ("[Cardinality] Relationship between '{src}' and '{tgt}' uses a finite multiplicity "
+                        "('{cs}'--'{ce}'). It was mapped as {mapping}. "
+                        "Note: the numeric bounds are not enforced by the database; validate exact counts in the application.")
     WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
@@ -587,9 +636,8 @@ def validate_model(classes_dict, relationships_list):
             # one whole. Block only when BOTH ends are "many" (*, n, m) — a composition
             # with one "many" end (1—* or *—1) is a valid 1:N in either orientation.
             if rel_type == 'Composition':
-                many_markers = ['*', 'n', 'm']
-                start_many = any(x in card_start.lower() for x in many_markers)
-                end_many   = any(x in card_end.lower() for x in many_markers)
+                start_many = is_many(card_start)
+                end_many   = is_many(card_end)
                 if start_many and end_many:
                     raise ValueError(Msg.ERR_COMPOSITION_NM.format(src=src_name, tgt=tgt_name))
 
@@ -621,8 +669,7 @@ def validate_model(classes_dict, relationships_list):
         return _t
 
     def _hybrid_is_many(_card):
-        _c = (_card or '').strip().lower()
-        return _c in ('*', 'n', 'm') or _c.endswith('..*') or _c.endswith('..n') or _c.endswith('..m')
+        return is_many(_card)
 
     _subclass_ids = {r.get('source_id') for r in relationships_list
                      if r.get('type') == 'Generalization'}

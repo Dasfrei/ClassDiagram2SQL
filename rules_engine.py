@@ -1,7 +1,7 @@
 # ==============================================================================
 # RULES_ENGINE.PY
 # ==============================================================================
-from validator import Msg  # Import the centralized message catalog
+from validator import Msg, is_many, has_finite_bound, describe_cardinality_mapping
 
 def _get_pk_type(class_data):
     """
@@ -89,15 +89,8 @@ def _match_pk_cols_to_classes(user_pk_cols, source_class, target_class):
     return assignments, ambiguous_cols, matched_by_name
 
 def _is_many(card):
-    """
-    Returns True if a cardinality string represents the 'many' side of a relationship.
-    Handles all common UML notations: *, n, m, 0..*, 1..*, 0..n, 1..m, etc.
-    This replaces bare `== '*'` comparisons so that n, m, and ranged-many forms
-    (e.g. '0..*') correctly trigger junction-table creation instead of being
-    silently dropped.
-    """
-    c = card.strip().lower()
-    return c in ('*', 'n', 'm') or c.endswith('..*') or c.endswith('..n') or c.endswith('..m')
+    """Delegates to validator.is_many (shared definition)."""
+    return is_many(card)
 
 def _get_safe_column_name(target_class, base_name, warnings_list):
     """
@@ -920,8 +913,7 @@ def apply_relational_rules(classes_dict, relationships_list):
         return _t
 
     def _is_many_card(_c):
-        _c = (_c or '').strip().lower()
-        return _c in ('*', 'n', 'm') or _c.endswith('..*') or _c.endswith('..n') or _c.endswith('..m')
+        return is_many(_c)
 
     def _reads_pk_classes(_r):
         """Set of class ids whose PK this relationship reads to build its FK."""
@@ -1040,7 +1032,16 @@ def apply_relational_rules(classes_dict, relationships_list):
         is_conflict = pair_counts.get(pair, 0) > 1
         rel_name = rel.get('name', '').strip().replace(" ", "_")
         on_delete = "cascade" if rel_type == "Composition" else "restrict"
-        
+
+        # If either end has a finite bound ('6', '2..8'), the relationship is still
+        # mapped (1:N/N:1/N:M) but SQL can't enforce the count — warn how it was read.
+        if not associative_map.get(rel.get('edge_id')) \
+           and (has_finite_bound(c_start) or has_finite_bound(c_end)):
+            _is_self = (rel['source_id'] == rel['target_id'])
+            _mapping = describe_cardinality_mapping(c_start, c_end, is_self=_is_self)
+            warnings_list.append(Msg.WARN_CARDINALITY.format(
+                src=src_name, tgt=tgt_name, cs=c_start, ce=c_end, mapping=_mapping))
+
         # STRICT ASSOCIATION CLASS SEPARATION
         assoc_class_id = associative_map.get(rel.get('edge_id'))
         
@@ -1071,7 +1072,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_unique=True, is_nullable=is_nullable, on_delete=on_delete)
         
        # One-to-Many (1:N)
-        elif c_start in ['1', '0..1', ''] and any(x in c_end.lower() for x in ['*', 'n', 'm']):
+        elif c_start in ['1', '0..1', ''] and is_many(c_end):
             is_self_reference = (rel['source_id'] == rel['target_id'])
             # Evaluate c_start (the "One" side) instead of c_end to determine nullability
             is_nullable = True if is_self_reference else c_start.startswith('0')
@@ -1153,7 +1154,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             # ── end WEAK ENTITY ───────────────────────────────────────────
 
         # Many-to-One (N:1)
-        elif any(x in c_start.lower() for x in ['*', 'n', 'm']) and c_end in ['1', '0..1', '']:
+        elif is_many(c_start) and c_end in ['1', '0..1', '']:
             is_self_reference = (rel['source_id'] == rel['target_id'])
             # Evaluate c_end (the "One" side) instead of c_start to determine nullability
             is_nullable = True if is_self_reference else c_end.startswith('0')
