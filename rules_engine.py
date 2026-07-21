@@ -1122,11 +1122,11 @@ def apply_relational_rules(classes_dict, relationships_list):
                             _fk_col['is_weak_entity_pk'] = True
                         _parent_pk_names = ', '.join(
                             c['name'].upper() for c in _parent_fk_cols)
-                        _we_msg_a = (
-                            f"[WEAK ENTITY] {_child_data['table_name']}: "
-                            f"composite PK ({_parent_pk_names}, "
-                            f"{', '.join(c['name'].upper() for c in _user_pks)}) "
-                            f"— composition with {_parent_name} (user-defined key).")
+                        _we_msg_a = Msg.WARN_WEAK_ENTITY_USER_PK.format(
+                            child=_child_data['table_name'],
+                            pk_names=_parent_pk_names,
+                            user_pks=', '.join(c['name'].upper() for c in _user_pks),
+                            parent=_parent_name)
                         warnings_list.append(_we_msg_a)
                         mapping_log.append(_we_msg_a)
                     else:
@@ -1145,10 +1145,11 @@ def apply_relational_rules(classes_dict, relationships_list):
                             _fk_col['is_weak_entity_pk'] = True
                         _parent_pk_names = ', '.join(
                             c['name'].upper() for c in _parent_fk_cols)
-                        _we_msg_b = (
-                            f"[WEAK ENTITY] {_child_data['table_name']}: "
-                            f"composite PK ({_parent_pk_names}, {_safe}) "
-                            f"— composition with {_parent_name} (auto-injected sequence).")
+                        _we_msg_b = Msg.WARN_WEAK_ENTITY_SEQUENCE.format(
+                            child=_child_data['table_name'],
+                            pk_names=_parent_pk_names,
+                            seq=_safe,
+                            parent=_parent_name)
                         warnings_list.append(_we_msg_b)
                         mapping_log.append(_we_msg_b)
             # ── end WEAK ENTITY ───────────────────────────────────────────

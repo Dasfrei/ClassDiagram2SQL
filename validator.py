@@ -242,6 +242,8 @@ class Msg:
                         "('{cs}'--'{ce}'). It was mapped as {mapping}. "
                         "Note: the numeric bounds are not enforced by the database; validate exact counts in the application.")
     WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
+    WARN_WEAK_ENTITY_USER_PK = "[WEAK ENTITY] {child}: composite PK ({pk_names}, {user_pks}) — composition with {parent} (user-defined key)."
+    WARN_WEAK_ENTITY_SEQUENCE = "[WEAK ENTITY] {child}: composite PK ({pk_names}, {seq}) — composition with {parent} (auto-injected sequence)."
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
