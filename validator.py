@@ -182,6 +182,12 @@ class Msg:
         "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
         "-> DECIMAL/NUMERIC requires parameters. Use DECIMAL(10,2) to specify precision and scale."
     )
+
+    # Numeric (integer/float) parameter error
+    ERR_NUMERIC_INVALID_PARAM = (
+        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
+        "-> Numeric type parameter must be a positive integer. Use e.g. INT or INT(11)."
+    )
     
     # General type errors
     ERR_PK_NO_TYPE = (
@@ -223,6 +229,8 @@ class Msg:
     WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<n>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     WARN_TYPE_FALLBACK_EMPTY = "[Type Replaced] Attribute '{attr}' in '{name}' has no type defined. Using 'varchar(255)'."
+    WARN_STRING_MISSING_LENGTH = "[Type Replaced] Attribute '{attr}' in '{name}' is a string type without a length. Using 'varchar(255)'."
+    WARN_DECIMAL_MISSING_PARAMS = "[Type Replaced] Attribute '{attr}' in '{name}' is a decimal type without parameters. Using 'decimal(10,2)'."
     
     ERR_INTERFACE = (
         "Modeling Error: The class '{name}' is marked as an Interface.\n"
@@ -293,13 +301,13 @@ def validate_string_type(raw_type, attr_name, class_name):
         if length == 0:
             return (False, Msg.ERR_STRING_ZERO_LENGTH.format(
                 type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            ), warnings, None)
         
         # Check for negative length
         if length < 0:
             return (False, Msg.ERR_STRING_NEGATIVE_LENGTH.format(
                 type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            ), warnings, None)
         
         # Check for excessive VARCHAR length (warn, don't error)
         if type_keyword in ['varchar', 'nvarchar', 'varbinary'] and length > 65535:
@@ -313,18 +321,20 @@ def validate_string_type(raw_type, attr_name, class_name):
                 attr=attr_name, name=class_name, type=raw_type, length=length
             ))
         
-        return (True, None, warnings)
+        return (True, None, warnings, None)
     
-    # Check for missing parentheses: varchar, char, etc. without (N)
+    # Check for missing parentheses: varchar, char, etc. without (N).
+    # Missing length is "information omitted", not "actively wrong": apply the
+    # canonical default (varchar(255)) with a warning instead of blocking.
     if re.search(r'\b(varchar|char|nvarchar|varbinary|string)\b', raw_type, re.IGNORECASE):
-        # Check if it has malformed parentheses
         if '(' not in raw_type:
-            return (False, Msg.ERR_STRING_MISSING_LENGTH.format(
-                type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
-    
+            warnings.append(Msg.WARN_STRING_MISSING_LENGTH.format(
+                attr=attr_name, name=class_name
+            ))
+            return (True, None, warnings, 'varchar(255)')
+
     # Not a string type - no validation needed
-    return (True, None, warnings)
+    return (True, None, warnings, None)
 
 
 def validate_decimal_type(raw_type, attr_name, class_name):
@@ -347,26 +357,26 @@ def validate_decimal_type(raw_type, attr_name, class_name):
         if precision == 0:
             return (False, Msg.ERR_DECIMAL_ZERO_PRECISION.format(
                 type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            ), warnings, None)
         
         # Check for negative precision
         if precision < 0:
             return (False, Msg.ERR_DECIMAL_NEGATIVE_PRECISION.format(
                 type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            ), warnings, None)
         
         # Check for negative scale
         if scale < 0:
             return (False, Msg.ERR_DECIMAL_NEGATIVE_SCALE.format(
                 type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            ), warnings, None)
         
         # Check scale > precision
         if scale > precision:
             return (False, Msg.ERR_DECIMAL_SCALE_EXCEEDS_PRECISION.format(
                 type=raw_type, attr=attr_name, name=class_name,
                 scale=scale, precision=precision
-            ), warnings)
+            ), warnings, None)
         
         # Check for excessive precision (warn, don't error)
         if precision > 65:
@@ -380,29 +390,59 @@ def validate_decimal_type(raw_type, attr_name, class_name):
                 attr=attr_name, name=class_name, type=raw_type, scale=scale
             ))
         
-        return (True, None, warnings)
+        return (True, None, warnings, None)
     
-    # Check for decimal/numeric without parameters
+    # Check for decimal/numeric without parameters. Missing parameters is
+    # "information omitted", not "actively wrong": apply the canonical default
+    # (decimal(10,2)) with a warning instead of blocking.
     if re.search(r'\b(decimal|numeric)\b', raw_type, re.IGNORECASE):
         if '(' not in raw_type:
-            return (False, Msg.ERR_DECIMAL_MISSING_PARAMS.format(
-                type=raw_type, attr=attr_name, name=class_name
-            ), warnings)
+            warnings.append(Msg.WARN_DECIMAL_MISSING_PARAMS.format(
+                attr=attr_name, name=class_name
+            ))
+            return (True, None, warnings, 'decimal(10,2)')
     
     # Not a decimal type - no validation needed
-    return (True, None, warnings)
+    return (True, None, warnings, None)
+
+
+def validate_numeric_type(raw_type, attr_name, class_name):
+    """
+    Validates integer/float numeric type parameters (INT, BIGINT, FLOAT, DOUBLE,
+    SMALLINT, TINYINT, MEDIUMINT, REAL). DECIMAL/NUMERIC are handled separately.
+    Applies the shared principle: an absent parameter is the canonical form and
+    passes; a present-but-invalid parameter (non-positive-integer) blocks.
+    Returns: (is_valid, error_message, warnings_list, replacement_type_or_None)
+    """
+    warnings = []
+    numeric_kw = r'\b(int|integer|bigint|smallint|tinyint|mediumint|float|double|real)\b'
+    # A numeric type carrying a parameter, e.g. INT(11), FLOAT(-3), INT(abc).
+    param_match = re.search(numeric_kw + r'\s*\(([^)]*)\)', raw_type, re.IGNORECASE)
+    if param_match:
+        inner = param_match.group(2).strip()
+        # Valid: a single positive integer (MySQL display width, e.g. INT(11)).
+        if re.fullmatch(r'\+?\d+', inner) and int(inner) > 0:
+            return (True, None, warnings, None)
+        # Present but invalid: non-integer, zero, or negative.
+        return (False, Msg.ERR_NUMERIC_INVALID_PARAM.format(
+            type=raw_type, attr=attr_name, name=class_name
+        ), warnings, None)
+    # Absent parameter (INT, BIGINT without parentheses) is the canonical form.
+    return (True, None, warnings, None)
 
 
 def validate_type_parameters(raw_type, attr_name, class_name):
     """
     Master validation function for all type parameter checks.
-    Returns: (is_valid, error_message, warnings_list)
+    Returns: (is_valid, error_message, warnings_list, replacement_type_or_None)
+    The 4th element, when not None, is a canonical default the caller should
+    write back to the column (used when a parameter was omitted).
     """
     if not raw_type or not str(raw_type).strip():
         # Empty type: the caller is responsible for deciding whether this is an
         # error (pk_ columns) or a fallback (regular columns). Return valid here
         # so the caller's explicit check runs first.
-        return (True, None, [])
+        return (True, None, [], None)
     
     raw_type_clean = str(raw_type).strip().lower()
     warnings = []
@@ -411,22 +451,32 @@ def validate_type_parameters(raw_type, attr_name, class_name):
     if re.search(r'(\(\(|\)\)|[\[\]])', raw_type_clean):
         return (False, Msg.ERR_MALFORMED_TYPE.format(
             type=raw_type, attr=attr_name, name=class_name
-        ), warnings)
+        ), warnings, None)
     
     # Validate string types
-    is_valid, error, string_warnings = validate_string_type(raw_type_clean, attr_name, class_name)
+    is_valid, error, string_warnings, string_repl = validate_string_type(raw_type_clean, attr_name, class_name)
     warnings.extend(string_warnings)
     if not is_valid:
-        return (False, error, warnings)
+        return (False, error, warnings, None)
+    if string_repl:
+        return (True, None, warnings, string_repl)
     
     # Validate decimal types
-    is_valid, error, decimal_warnings = validate_decimal_type(raw_type_clean, attr_name, class_name)
+    is_valid, error, decimal_warnings, decimal_repl = validate_decimal_type(raw_type_clean, attr_name, class_name)
     warnings.extend(decimal_warnings)
     if not is_valid:
-        return (False, error, warnings)
+        return (False, error, warnings, None)
+    if decimal_repl:
+        return (True, None, warnings, decimal_repl)
+    
+    # Validate numeric (integer/float) parameters
+    is_valid, error, numeric_warnings, _ = validate_numeric_type(raw_type_clean, attr_name, class_name)
+    warnings.extend(numeric_warnings)
+    if not is_valid:
+        return (False, error, warnings, None)
     
     # All validations passed
-    return (True, None, warnings)
+    return (True, None, warnings, None)
 
 
 # ==============================================================================
@@ -571,11 +621,17 @@ def validate_model(classes_dict, relationships_list):
                     continue  # Nothing more to validate for this column
 
             # Run comprehensive type parameter validation (varchar length, decimal scale, etc.)
-            is_valid, error, type_warnings = validate_type_parameters(raw_type, attr_name, c_name)
+            is_valid, error, type_warnings, replacement = validate_type_parameters(raw_type, attr_name, c_name)
             warnings_list.extend(type_warnings)
 
             if not is_valid:
                 raise ValueError(error)
+
+            # A parameter was omitted (string without length, decimal without
+            # params): the validator returned a canonical default to write back.
+            if replacement:
+                col['type'] = replacement
+                continue  # Default is valid by construction; nothing more to check.
 
             # Unknown type: always fall back to VARCHAR(255) with a warning
             raw_type_lower = raw_type.lower()
