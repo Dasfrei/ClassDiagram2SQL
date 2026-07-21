@@ -120,14 +120,6 @@ class Msg:
 
     ERR_CIRCULAR_INHERIT = "Modeling Error: Circular inheritance detected in class '{name}'."
 
-    ERR_CIRCULAR_COMPOSITION = (
-        "Modeling Error: Circular composition detected among classes: {names}.\n"
-        "-> A composition expresses existential dependency (the part cannot exist "
-        "without its whole), so a class cannot depend, directly or transitively, "
-        "on itself.\n"
-        "-> Fix: break the cycle — at least one of these relationships should be a "
-        "plain association or aggregation, not a composition."
-    )
 
     ERR_CIRCULAR_DEPENDENCY = (
         "Modeling Error: Circular key dependency detected among classes: {names}.\n"
@@ -155,10 +147,6 @@ class Msg:
         "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
         "-> String types cannot have negative length. Use a positive value (e.g., VARCHAR(50))."
     )
-    ERR_STRING_MISSING_LENGTH = (
-        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
-        "-> String types require a length parameter. Use VARCHAR(255), CHAR(50), etc."
-    )
     
     # Numeric type errors (DECIMAL, NUMERIC)
     ERR_DECIMAL_ZERO_PRECISION = (
@@ -177,10 +165,6 @@ class Msg:
         "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
         "-> DECIMAL/NUMERIC scale ({scale}) cannot exceed precision ({precision}).\n"
         "-> Fix: Use DECIMAL({precision},{scale}) where scale ≤ precision (e.g., DECIMAL(10,2))."
-    )
-    ERR_DECIMAL_MISSING_PARAMS = (
-        "Modeling Error: Invalid type '{type}' for attribute '{attr}' in class '{name}'.\n"
-        "-> DECIMAL/NUMERIC requires parameters. Use DECIMAL(10,2) to specify precision and scale."
     )
 
     # Numeric (integer/float) parameter error
