@@ -56,8 +56,8 @@ class Msg:
     ERR_EMPTY_MODEL = "Modeling Error: No UML classes found in the diagram."
     ERR_UNNAMED_CLASS = "Modeling Error: Class (ID: {id}) has no name. Every class needs a name."
     ERR_DUPLICATE_CLASS = "Modeling Error: The class name '{name}' is used more than once."
-    ERR_RESERVED_CLASS = "Modeling Error: '{name}' is a reserved SQL keyword. Please rename this class."
-    ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Please rename it."
+    ERR_RESERVED_CLASS = "Modeling Error: '{name}' is a reserved SQL keyword. Rename this class."
+    ERR_RESERVED_ATTR = "Modeling Error: Attribute '{attr}' in class '{name}' is a reserved SQL keyword. Rename it."
     ERR_DUPLICATE_ATTR = "Modeling Error: Class '{name}' has two attributes named '{attr}'."
     ERR_MISSING_CARD = (
         "Modeling Error: The relationship between '{src}' and '{tgt}' has no multiplicity defined.\n"
@@ -220,14 +220,14 @@ class Msg:
         "Modeling Error: The class '{name}' is marked as an Interface.\n"
         "-> Interfaces cannot be converted to database tables. Remove this class from your diagram."
     )
-    WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision."
+    WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision. No action needed."
     WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
-    WARN_CARDINALITY = ("[Cardinality] Relationship between '{src}' and '{tgt}' uses a finite multiplicity "
+    WARN_CARDINALITY = ("[Bounds Not Enforced] Relationship between '{src}' and '{tgt}' uses a finite multiplicity "
                         "('{cs}'--'{ce}'). It was mapped as {mapping}. "
                         "Note: the numeric bounds are not enforced by the database; validate exact counts in the application.")
     WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
-    WARN_WEAK_ENTITY_USER_PK = "[WEAK ENTITY] {child}: composite PK ({pk_names}, {user_pks}) — composition with {parent} (user-defined key)."
-    WARN_WEAK_ENTITY_SEQUENCE = "[WEAK ENTITY] {child}: composite PK ({pk_names}, {seq}) — composition with {parent} (auto-injected sequence)."
+    WARN_WEAK_ENTITY_USER_PK = "[Composite Identity] {child}: identity extended to composite PK ({pk_names}, {user_pks}) — composition with {parent} (own key retained)."
+    WARN_WEAK_ENTITY_SEQUENCE = "[Weak Entity] {child}: composite PK ({pk_names}, {seq}) — composition with {parent} (auto-injected sequence)."
     
     WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
     WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
@@ -238,8 +238,8 @@ class Msg:
 
     WARN_IDENTIFIER_LENGTH = ("[Name Too Long] The following identifier(s) exceed the "
                               "{limit}-character limit for {dialect} and may be rejected: "
-                              "{details}. Consider shortening the class names or reducing "
-                              "the composition-chain depth.")
+                              "{details}. This name was left unchanged; shorten it in your model "
+                              "(shorten the class names or reduce the composition-chain depth) to avoid rejection by {dialect}.")
 
     ERR_MULTIPLE_PKS = (
     "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"
