@@ -166,20 +166,11 @@ def parse_simple(file_path):
     if model_names:
         class_names = [data['raw_name'] for data in tables.values() if data.get('raw_name')]
         total_classes = len(class_names)
-        
-        display_limit = 3
-        if total_classes > display_limit:
-            visible_names = class_names[:display_limit]
-            hidden_count = total_classes - display_limit
-            cls_names_str = f"{', '.join(visible_names)}, and {hidden_count} more"
-        else:
-            cls_names_str = ", ".join(class_names)
-            
+
         warnings_list.append(Msg.WARN_MODEL_MERGE.format(
             pkg_count=len(model_names),
             pkg_names=", ".join(model_names),
-            cls_count=total_classes,
-            cls_names=cls_names_str
+            cls_count=total_classes
         ))
 
     return tables, warnings_list
