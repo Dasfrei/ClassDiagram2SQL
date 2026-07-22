@@ -210,7 +210,7 @@ class Msg:
 
     # ------------------ WARNINGS (Engine Interventions) -----------------------
     WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
-    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. A surrogate Primary Key ('{name}_ID') will be injected."
+    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. A surrogate primary key ('{name}_ID') will be injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     WARN_TYPE_FALLBACK_EMPTY = "[Type Replaced] Attribute '{attr}' in '{name}' has no type defined. Using 'varchar(255)'."
     WARN_STRING_MISSING_LENGTH = "[Type Replaced] Attribute '{attr}' in '{name}' is a string type without a length. Using 'varchar(255)'."
@@ -221,16 +221,16 @@ class Msg:
         "-> Interfaces cannot be converted to database tables. Remove this class from your diagram."
     )
     WARN_COLLISION = "[Column Renamed] Multiple relationships in '{table}'. Column renamed to '{col}' to prevent collision. No action needed."
-    WARN_JUNCTION = "[Table Added] Created intermediate table '{table}' to resolve a Many-to-Many (*..*) relationship."
+    WARN_JUNCTION = "[Table Added] Intermediate table '{table}' was created to resolve a Many-to-Many (*..*) relationship."
     WARN_CARDINALITY = ("[Bounds Not Enforced] Relationship between '{src}' and '{tgt}' uses a finite multiplicity "
                         "('{cs}'--'{ce}'). It was mapped as {mapping}. "
                         "Note: the numeric bounds are not enforced by the database; validate exact counts in the application.")
-    WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a Primary Key. The system injected '{pk}'."
-    WARN_WEAK_ENTITY_USER_PK = "[Composite Identity] {child}: identity extended to composite PK ({pk_names}, {user_pks}) — composition with {parent} (own key retained)."
-    WARN_WEAK_ENTITY_SEQUENCE = "[Weak Entity] {child}: composite PK ({pk_names}, {seq}) — composition with {parent} (auto-injected sequence)."
+    WARN_INJECTED_PK = "[PK Added] Table '{table}' lacked a primary key. '{pk}' was injected."
+    WARN_WEAK_ENTITY_USER_PK = "[Composite Identity] {child}: identity extended to composite primary key ({pk_names}, {user_pks}) — composition with {parent} (own key retained)."
+    WARN_WEAK_ENTITY_SEQUENCE = "[Weak Entity] {child}: composite primary key ({pk_names}, {seq}) — composition with {parent} (auto-injected sequence)."
     
-    WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded database limits (63 chars). It was safely hashed to '{hashed}'."
-    WARN_SELF_REF = "[Recursive FK] Detected a self-referencing relationship on table '{table}'. Foreign keys were adapted automatically."
+    WARN_TRUNCATION = "[Name Shortened] The constraint '{original}' exceeded the 63-character database limit. It was safely hashed to '{hashed}'."
+    WARN_SELF_REF = "[Recursive FK] A self-referencing relationship was detected on table '{table}'. Foreign keys were adapted automatically."
 
     WARN_FK_INTEGRITY = ("[Integrity Check] Foreign key on table '{table}' references "
                          "'{ref_table}({ref_col})', which is not a valid primary/unique "
@@ -249,16 +249,16 @@ class Msg:
     
     WARN_MODEL_MERGE = "[BOUML Merge] Model read from {pkg_count} package(s) ({pkg_names}): {cls_count} classes processed."
 
-    WARN_PK_REUSED = "[PK Reused] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
+    WARN_PK_REUSED = "[PK Reused] Table '{table}': manual primary key '{col}' was reused as a foreign key to '{ref_table}'."
     
-    WARN_ASSOC_MATCH = "[PK Matched] Table '{table}': User-defined composite PK matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    WARN_ASSOC_MATCH = "[PK Matched] Table '{table}': user-defined composite primary key matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
-    WARN_ASSOC_SELF_REF = "[Self-Ref Assoc] Table '{table}': Self-referencing association detected. Applied safe positional fallback:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    WARN_ASSOC_SELF_REF = "[Self-Ref Assoc] Table '{table}': a self-referencing association was detected. A safe positional fallback was applied:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
-    WARN_ASSOC_POSITIONAL = "[Order Assumed] Table '{table}': Composite PK names did not cleanly match table names. Fell back to positional order:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
+    WARN_ASSOC_POSITIONAL = "[Order Assumed] Table '{table}': composite primary key names did not cleanly match table names. Positional order was assumed:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
     WARN_BOUML_STEREOTYPE_PK = (
-        "[BOUML Stereotype] '{table}': PK column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
+        "[BOUML Stereotype] '{table}': primary key column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
         "Consider using gxmi pk prefix = yes for explicit pk_ convention."
     )
 
