@@ -210,7 +210,7 @@ class Msg:
 
     # ------------------ WARNINGS (Engine Interventions) -----------------------
     WARN_NORMALIZATION = "[Class Renamed] Class '{raw}' was cleaned to '{clean}' for SQL safety."
-    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. If no 'pk_<n>' attribute is defined, a surrogate Primary Key ('{name}_ID') will be automatically injected."
+    WARN_EMPTY_TABLE = "[Empty Class] Class '{name}' has no attributes. A surrogate Primary Key ('{name}_ID') will be injected."
     WARN_TYPE_FALLBACK = "[Type Replaced] Attribute '{attr}' in '{name}' has an unknown type '{orig}'. Using 'varchar(255)'."
     WARN_TYPE_FALLBACK_EMPTY = "[Type Replaced] Attribute '{attr}' in '{name}' has no type defined. Using 'varchar(255)'."
     WARN_STRING_MISSING_LENGTH = "[Type Replaced] Attribute '{attr}' in '{name}' is a string type without a length. Using 'varchar(255)'."
@@ -247,7 +247,7 @@ class Msg:
     "-> Solution: Keep only one pk_ attribute (typically pk_id), or remove all and let the tool inject a surrogate key."
     )
     
-    WARN_MODEL_MERGE = "[BOUML Merge] Successfully processed {pkg_count} package(s) ({pkg_names}) unifying {cls_count} classes: {cls_names}."
+    WARN_MODEL_MERGE = "[BOUML Merge] Model read from {pkg_count} package(s) ({pkg_names}): {cls_count} classes processed."
 
     WARN_PK_REUSED = "[PK Reused] Table '{table}': Reused manual PK '{col}' as a Foreign Key to '{ref_table}'."
     
