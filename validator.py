@@ -243,9 +243,9 @@ class Msg:
 
     ERR_MIXED_PK_CONVENTION = (
         "Modeling Error: Class '{name}' mixes two primary key conventions in the same class.\n"
-        "-> Some attributes use the 'primary key' stereotype and others use the pk_ name prefix.\n"
+        "-> Some attributes are marked as primary keys by the modelling tool and others use the pk_ name prefix.\n"
         "Both are treated as primary key columns, which can silently produce an unintended composite primary key.\n"
-        "-> Fix: use a single convention for the whole class. Apply either the stereotype on every primary key, "
+        "-> Fix: use a single convention for the whole class. Apply either the tool marking on every primary key, "
         "or the pk_ prefix on every primary key."
     )
 
@@ -265,9 +265,9 @@ class Msg:
     
     WARN_ASSOC_POSITIONAL = "[Order Assumed] Table '{table}': composite primary key names did not cleanly match table names. Positional order was assumed:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
-    WARN_BOUML_STEREOTYPE_PK = (
-        "[BOUML Stereotype] '{table}': primary key column '{col}' detected via BOUML primary key stereotype (gxmi pk prefix = no). "
-        "Consider using gxmi pk prefix = yes for explicit pk_ convention."
+    WARN_INFERRED_PK = (
+        "[Inferred PK] '{table}': primary key column '{col}' was inferred from the {marker}. "
+        "Consider using the explicit pk_ name prefix instead."
     )
 
 # ==============================================================================

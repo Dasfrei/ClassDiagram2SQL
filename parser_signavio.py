@@ -100,6 +100,8 @@ def parse_simple(file_path):
 
                 columns = []
                 seen_cols = set()
+                _class_has_prefix_pk = False
+                _class_has_marked_pk = False
                 attributes_text = _get_child_text(elem, 'attributescomplex')
                 
                 if attributes_text:
@@ -111,6 +113,31 @@ def parse_simple(file_path):
                             
                             if not col_clean:
                                 continue 
+
+                            # [SIGNAVIO PK PROPERTY SUPPORT]
+                            # Signavio has no per-attribute stereotype; the attribute
+                            # editor exposes a free-text "Property" column instead,
+                            # stored as {"property": "..."} in the attribute JSON.
+                            # A value of "primary key" marks the attribute as the PK,
+                            # mirroring the BOUML stereotype convention.
+                            _is_marked_pk = str(item.get("property", "") or "").strip().lower() == 'primary key'
+
+                            # [MIXED PK DETECTION] Record which conventions appear in
+                            # this class, independently of the prefixing guard below.
+                            if col_clean.upper().startswith('PK_'):
+                                _class_has_prefix_pk = True
+                            if _is_marked_pk:
+                                _class_has_marked_pk = True
+
+                            if _is_marked_pk and not col_clean.upper().startswith('PK_'):
+                                col_clean = f"pk_{col_clean}"
+                                warnings_list.append(
+                                    Msg.WARN_INFERRED_PK.format(
+                                        table=table_name,
+                                        col=col_clean,
+                                        marker="Signavio 'primary key' attribute property"
+                                    )
+                                )
                                 
                             # The parser now only extracts the raw data.
                             # The validator.py file takes care of blocking duplicates!
@@ -120,6 +147,9 @@ def parse_simple(file_path):
                             })
                     except Exception:
                         pass # Ignore invalid JSON structures
+
+                if _class_has_prefix_pk and _class_has_marked_pk:
+                    raise ValueError(Msg.ERR_MIXED_PK_CONVENTION.format(name=table_name))
 
                 tables[node_id] = {
                     "raw_name": raw_name,  # Passed to validator to check for silent renames

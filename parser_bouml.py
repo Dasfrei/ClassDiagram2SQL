@@ -131,9 +131,10 @@ def parse_simple(file_path):
                                                 col_clean = f"pk_{col_clean}"
                                                 # [LACUNA 4] Inform user that PK was inferred from stereotype
                                                 warnings_list.append(
-                                                    Msg.WARN_BOUML_STEREOTYPE_PK.format(
+                                                    Msg.WARN_INFERRED_PK.format(
                                                         table=table_name,
-                                                        col=col_clean
+                                                        col=col_clean,
+                                                        marker="BOUML 'primary key' stereotype"
                                                     )
                                                 )
                                             break
