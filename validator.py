@@ -265,10 +265,7 @@ class Msg:
     
     WARN_ASSOC_POSITIONAL = "[Order Assumed] Table '{table}': composite primary key names did not cleanly match table names. Positional order was assumed:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})\n-> Verify if this matches your diagram."
 
-    WARN_INFERRED_PK = (
-        "[Inferred PK] '{table}': primary key column '{col}' was inferred from the {marker}. "
-        "Consider using the explicit pk_ name prefix instead."
-    )
+    WARN_INFERRED_PK = "[Inferred PK] '{table}': primary key column '{col}' was inferred from the {marker}."
 
 # ==============================================================================
 # TYPE VALIDATION FUNCTIONS
