@@ -85,6 +85,8 @@ def parse_simple(file_path):
 
                 columns = []
                 seen_cols = set()
+                _class_has_prefix_pk = False
+                _class_has_stereotype_pk = False
                 
                 # 3. Extract Attributes (uml:Property) inside the class
                 for child in elem:
@@ -96,6 +98,20 @@ def parse_simple(file_path):
                         col_raw = child.attrib.get('name', '')
                         col_clean = slugify_name(col_raw)
                         if not col_clean: continue
+
+                        # [MIXED PK DETECTION] Record which conventions appear in
+                        # this class, independently of the pk_ prefixing guard below.
+                        # A pk_-named attribute counts as the prefix convention; a
+                        # 'primary key' stereotype counts as the stereotype convention.
+                        if col_clean.upper().startswith('PK_'):
+                            _class_has_prefix_pk = True
+                        for ext in child:
+                            if ext.tag.split('}')[-1] == 'Extension':
+                                for stereo in ext:
+                                    if (stereo.tag.split('}')[-1] == 'stereotype'
+                                            and stereo.attrib.get('name', '').lower() == 'primary key'):
+                                        _class_has_stereotype_pk = True
+                                        break
 
                         # [BOUML PK STEREOTYPE SUPPORT]
                         # When gxmi pk prefix = no, BOUML marks PKs with:
@@ -143,6 +159,9 @@ def parse_simple(file_path):
                             "name": col_clean,
                             "raw_type_ref": type_id
                         })
+
+                if _class_has_prefix_pk and _class_has_stereotype_pk:
+                    raise ValueError(Msg.ERR_MIXED_PK_CONVENTION.format(name=table_name))
 
                 tables[node_id] = {
                     "raw_name": raw_name,

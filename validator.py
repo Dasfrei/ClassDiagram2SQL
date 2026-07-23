@@ -241,6 +241,14 @@ class Msg:
                               "{details}. This name was left unchanged; shorten it in your model "
                               "(shorten the class names or reduce the composition-chain depth) to avoid rejection by {dialect}.")
 
+    ERR_MIXED_PK_CONVENTION = (
+        "Modeling Error: Class '{name}' mixes two primary key conventions in the same class.\n"
+        "-> Some attributes use the 'primary key' stereotype and others use the pk_ name prefix.\n"
+        "Both are treated as primary key columns, which can silently produce an unintended composite primary key.\n"
+        "-> Fix: use a single convention for the whole class. Apply either the stereotype on every primary key, "
+        "or the pk_ prefix on every primary key."
+    )
+
     ERR_MULTIPLE_PKS = (
     "Modeling Error: Class '{name}' has {count} pk_ attributes ({cols}).\n"
     "-> This tool requires a single-column Primary Key so tables can be cleanly referenced by Foreign Keys.\n"
