@@ -703,7 +703,27 @@ def apply_relational_rules(classes_dict, relationships_list):
     # --------------------------------------------------------------------------
 
     # Collect only Generalization edges
-    gen_rels = [r for r in relationships_list if r['type'] == 'Generalization']
+    gen_rels_all = [r for r in relationships_list if r['type'] == 'Generalization']
+
+    # [DEFERRED INHERITANCE] A generalization whose PARENT is the part of a 1:N
+    # composition cannot be resolved here: the parent's composite PK is only
+    # formed in Pass 2, when the composition injects the whole's key plus the
+    # discriminator. Resolving it now would read an empty PK and fall back to a
+    # surrogate <PARENT>_ID column that never exists, producing an invalid FK.
+    # Such generalizations are deferred to Pass 4, after Pass 2 has finalized
+    # every composite PK. Every other generalization keeps the original path,
+    # so existing output stays byte-for-byte identical.
+    _comp_part_ids = set()
+    for _cr in relationships_list:
+        _crt = _cr['type']
+        if _crt == 'UndirectedAssociation' and _cr.get('aggregation', 'none') == 'composite':
+            _crt = 'Composition'
+        if (_crt == 'Composition'
+                and _cr['source_id'] != _cr['target_id']
+                and is_many(_cr.get('cardinality_end', ''))):
+            _comp_part_ids.add(_cr['target_id'])
+    gen_rels = [r for r in gen_rels_all if r['target_id'] not in _comp_part_ids]
+    _deferred_gen_rels = [r for r in gen_rels_all if r['target_id'] in _comp_part_ids]
 
     # [REFACTORED] Kahn's topological sort now lives in the shared helper
     # _topological_order. Inheritance dependency direction is parent -> child,
@@ -1254,6 +1274,53 @@ def apply_relational_rules(classes_dict, relationships_list):
             warnings_list
         )
 
-    
+
+    # --------------------------------------------------------------------------
+    # PASS 4: Resolve deferred inheritance (parent is a composition part)
+    # --------------------------------------------------------------------------
+    # These generalizations were skipped in Pass 1 because the parent's primary
+    # key is only finalized by Pass 2 (the composition injects the whole's key
+    # plus a discriminator). Now that every composite PK exists, propagate it to
+    # the child exactly like the composite-PK path in Pass 1 does.
+    for _rel in _deferred_gen_rels:
+        _parent = classes_dict.get(_rel['target_id'])
+        _child  = classes_dict.get(_rel['source_id'])
+        if not _parent or not _child:
+            continue
+
+        _parent_name    = _parent['table_name'].upper()
+        _parent_pk_cols = _get_pk_cols(_parent)
+        if not _parent_pk_cols:
+            continue
+
+        _has_any_pk = any(c.get('is_pk') for c in _child['columns'])
+        if _has_any_pk:
+            # Mirror Pass 1's conflict rule: a user-defined pk_ on the child
+            # cannot coexist with the inherited identity. Pass 1 raises the same
+            # error for non-deferred generalizations, so behaviour is uniform.
+            _user_pks = [c for c in _child['columns']
+                         if c.get('is_pk') and not c.get('is_fk')]
+            if _user_pks:
+                raise ValueError(Msg.ERR_CONFLICTING_PK.format(
+                    name=_child['table_name'],
+                    inherited=_parent_pk_cols[0]['name'],
+                    user_col=_user_pks[0]['name'].lower()
+                ))
+            continue
+
+        _group_id = f"inh_{_parent_name}_{id(_child)}"
+        for _offset, _pk_col in enumerate(_parent_pk_cols):
+            _pk_type = str(_pk_col.get('type', 'integer')).lower()
+            _pk_type = _pk_type.replace(' not null', '').replace(' null', '').strip()
+            _child['columns'].insert(_offset, {
+                "name": _pk_col['name'],
+                "type": f"{_pk_type} not null",
+                "is_pk": True,
+                "is_fk": True,
+                "fk_group": _group_id,
+                "references_table": _parent['table_name'],
+                "references_pk": _pk_col['name']
+            })
+
     return classes_dict, warnings_list, mapping_log
     # Return BOTH the dictionary and the warnings
