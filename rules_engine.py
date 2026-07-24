@@ -1313,10 +1313,28 @@ def apply_relational_rules(classes_dict, relationships_list):
             continue
 
         _has_any_pk = any(c.get('is_pk') for c in _child['columns'])
-        if _has_any_pk:
-            # Mirror Pass 1's conflict rule: a user-defined pk_ on the child
-            # cannot coexist with the inherited identity. Pass 1 raises the same
-            # error for non-deferred generalizations, so behaviour is uniform.
+        _child_col_names = [c['name'] for c in _child['columns']]
+
+        if not _has_any_pk:
+            # First (or only) parent: propagate every PK column as PK+FK.
+            _group_id = f"inh_{_parent_name}_{id(_child)}"
+            for _offset, _pk_col in enumerate(_parent_pk_cols):
+                _pk_type = str(_pk_col.get('type', 'integer')).lower()
+                _pk_type = _pk_type.replace(' not null', '').replace(' null', '').strip()
+                _child['columns'].insert(_offset, {
+                    "name": _pk_col['name'],
+                    "type": f"{_pk_type} not null",
+                    "is_pk": True,
+                    "is_fk": True,
+                    "fk_group": _group_id,
+                    "references_table": _parent['table_name'],
+                    "references_pk": _pk_col['name']
+                })
+        elif not any(_pc['name'] in _child_col_names for _pc in _parent_pk_cols):
+            # Multiple inheritance: the child's PK already came from another
+            # parent. Mirror Pass 1's Case A — add this parent's key as a plain
+            # multi-column FK (is_pk=False) so the link is not lost. A
+            # user-defined pk_ on the child still conflicts and blocks.
             _user_pks = [c for c in _child['columns']
                          if c.get('is_pk') and not c.get('is_fk')]
             if _user_pks:
@@ -1325,20 +1343,32 @@ def apply_relational_rules(classes_dict, relationships_list):
                     inherited=_parent_pk_cols[0]['name'],
                     user_col=_user_pks[0]['name'].lower()
                 ))
-            continue
-
-        _group_id = f"inh_{_parent_name}_{id(_child)}"
-        for _offset, _pk_col in enumerate(_parent_pk_cols):
-            _pk_type = str(_pk_col.get('type', 'integer')).lower()
-            _pk_type = _pk_type.replace(' not null', '').replace(' null', '').strip()
-            _child['columns'].insert(_offset, {
-                "name": _pk_col['name'],
-                "type": f"{_pk_type} not null",
-                "is_pk": True,
-                "is_fk": True,
-                "fk_group": _group_id,
+            _group_id = f"inhfk_{_parent_name}_{id(_child)}"
+            for _pk_col in _parent_pk_cols:
+                _pk_type = str(_pk_col.get('type', 'integer')).lower()
+                _pk_type = _pk_type.replace(' not null', '').replace(' null', '').strip()
+                _fk_name = _get_safe_column_name(
+                    _child, f"FK_{_parent_name}_{_pk_col['name']}", warnings_list
+                )
+                _child['columns'].append({
+                    "name": _fk_name,
+                    "type": f"{_pk_type} not null",
+                    "is_pk": False,
+                    "is_fk": True,
+                    "fk_group": _group_id,
+                    "references_table": _parent['table_name'],
+                    "references_pk": _pk_col['name']
+                })
+        else:
+            # Diamond: the parent's columns are already present on the child;
+            # register a multi-column extra_fk, as Pass 1 does.
+            _child.setdefault('extra_fks', []).append({
+                "columns": [
+                    {"column_name": _pc['name'], "references_pk": _pc['name']}
+                    for _pc in _parent_pk_cols
+                ],
                 "references_table": _parent['table_name'],
-                "references_pk": _pk_col['name']
+                "on_delete": "restrict"
             })
 
     return classes_dict, warnings_list, mapping_log
