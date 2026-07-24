@@ -722,8 +722,27 @@ def apply_relational_rules(classes_dict, relationships_list):
                 and _cr['source_id'] != _cr['target_id']
                 and is_many(_cr.get('cardinality_end', ''))):
             _comp_part_ids.add(_cr['target_id'])
-    gen_rels = [r for r in gen_rels_all if r['target_id'] not in _comp_part_ids]
-    _deferred_gen_rels = [r for r in gen_rels_all if r['target_id'] in _comp_part_ids]
+    # The deferral is transitive: if a parent is deferred, its own children must
+    # be deferred too, because the parent's PK only exists after Pass 4 resolves
+    # it. Iterate until the deferred set stops growing.
+    _deferred_parent_ids = set(_comp_part_ids)
+    while True:
+        _newly = {r['source_id'] for r in gen_rels_all
+                  if r['target_id'] in _deferred_parent_ids
+                  and r['source_id'] not in _deferred_parent_ids}
+        if not _newly:
+            break
+        _deferred_parent_ids |= _newly
+
+    gen_rels = [r for r in gen_rels_all if r['target_id'] not in _deferred_parent_ids]
+    _deferred_gen_rels = [r for r in gen_rels_all if r['target_id'] in _deferred_parent_ids]
+
+    # Deferred generalizations must themselves run parent-before-child.
+    _def_edges = [(r['target_id'], r['source_id']) for r in _deferred_gen_rels]
+    if _def_edges:
+        _def_order, _ = _topological_order(_def_edges)
+        _def_rank = {nid: i for i, nid in enumerate(_def_order)}
+        _deferred_gen_rels.sort(key=lambda r: _def_rank.get(r['source_id'], 0))
 
     # [REFACTORED] Kahn's topological sort now lives in the shared helper
     # _topological_order. Inheritance dependency direction is parent -> child,
