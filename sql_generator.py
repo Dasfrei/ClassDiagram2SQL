@@ -501,7 +501,20 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     for key, data in data_source.items():
         real_table_name = data.get('table_name', key)
         report_lines.append(f"TABLE: {real_table_name.upper()}")
-        
+
+        # [SCHEMA FK FIDELITY] Map each column to EVERY FK target it participates
+        # in, using the table-level fk_constraints list produced by generate_sql.
+        # This lets the data dictionary show both parents at a diamond-inheritance
+        # vertex, matching the generated SQL, instead of only the primary parent
+        # recorded per-column in references_table. Falls back to the per-column
+        # scalar when fk_constraints is absent (e.g. schema_data not provided).
+        fk_targets_by_col = {}
+        for fk in data.get('fk_constraints', []):
+            for cn in fk.get('columns', []):
+                fk_targets_by_col.setdefault(str(cn).upper(), []).append(
+                    str(fk.get('references_table', '')).upper()
+                )
+
         for col in data['columns']:
             # Skip empty column names
             if not col.get('name') or not str(col['name']).strip(): 
@@ -509,7 +522,13 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
                 
             flags = []
             if col.get('is_pk'): flags.append("PK")
-            if col.get('is_fk'): flags.append(f"FK -> {col.get('references_table', '').upper()}")
+            if col.get('is_fk'):
+                targets = fk_targets_by_col.get(str(col['name']).upper())
+                if targets:
+                    for t in targets:
+                        flags.append(f"FK -> {t}")
+                else:
+                    flags.append(f"FK -> {col.get('references_table', '').upper()}")
             if col.get('is_unique'): flags.append("UNIQUE")
 
             flag_str = f" [{', '.join(flags)}]" if flags else ""
