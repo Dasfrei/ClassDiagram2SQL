@@ -189,7 +189,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             <h5 class="mt-3 fw-bold">Clean Audit!</h5>
                             <p class="text-muted">The UML diagram complies with all structural rules. No interventions were needed.</p>
                         </div>`;
-                    showStatus("success", "Validation Successful! ✅", "The diagram is perfectly structured.");
+                    showStatus("success", "Validation Successful! ✅", "The diagram was generated without warnings or errors.");
                 }
 
                 // Update SQL and Schema Preview
