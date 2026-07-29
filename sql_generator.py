@@ -89,6 +89,13 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         col_defs = []
         pk_cols = []
         schema_cols = []  # tracks the final column state for schema_data
+        # [SCHEMA FK FIDELITY] Table-level list of EVERY foreign key emitted in the
+        # SQL for this table (single-column, composite fk_group, and diamond
+        # extra_fks). Built in parallel with alter_statements so the preview and
+        # audit report can reflect all FKs a column participates in — not just the
+        # single primary parent recorded per-column in references_table. Each entry:
+        # {"columns": [...], "references_table": str, "references_pk": [...]}.
+        table_fk_constraints = []
         # Tracks constraint names already emitted for this table to prevent
         # duplicate constraint names that would cause a runtime SQL error.
         emitted_constraints = set()
@@ -207,6 +214,12 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                         f"   references {ref_table}({ref_pk})\n"
                         f"   on delete {delete_rule} on update cascade\n;"
                     )
+                    # [SCHEMA FK FIDELITY] Mirror this single-column FK.
+                    table_fk_constraints.append({
+                        "columns": [name],
+                        "references_table": col['references_table'],
+                        "references_pk": [ref_pk],
+                    })
 
             # Record column final state for schema_data
             schema_col = {
@@ -220,9 +233,13 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 schema_col["references_table"] = col['references_table']
             schema_cols.append(schema_col)
 
+        # [SCHEMA FK FIDELITY] table_fk_constraints is attached by reference; the
+        # extra_fks and fk_group blocks below still append to the same list, so the
+        # sealed schema_data entry reflects every FK once those blocks complete.
         schema_data[node_id] = {
             "table_name": data['table_name'],
-            "columns": schema_cols
+            "columns": schema_cols,
+            "fk_constraints": table_fk_constraints
         }
 
         # -----------------------------------------------------------------------
@@ -253,6 +270,12 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                     f"   references {ref_table}({refs_str})\n"
                     f"   on delete {delete_rule} on update cascade\n;"
                 )
+                # [SCHEMA FK FIDELITY] Mirror this composite diamond FK (extra parent).
+                table_fk_constraints.append({
+                    "columns": col_names,
+                    "references_table": extra_fk['references_table'],
+                    "references_pk": ref_pks,
+                })
                 continue
 
             col_name  = extra_fk['column_name'].upper()
@@ -269,6 +292,12 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 f"   references {ref_table}({ref_pk})\n"
                 f"   on delete {delete_rule} on update cascade\n;"
             )
+            # [SCHEMA FK FIDELITY] Mirror this single-column diamond FK (extra parent).
+            table_fk_constraints.append({
+                "columns": [col_name],
+                "references_table": extra_fk['references_table'],
+                "references_pk": [ref_pk],
+            })
 
         # -----------------------------------------------------------------------
         # [COMPOSITE FK SUPPORT] COMPOSITE FK GROUP CONSTRAINTS
@@ -298,6 +327,12 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 f"   references {ref_table}({ref_pk_names})\n"
                 f"   on delete {delete_rule} on update cascade\n;"
             )
+            # [SCHEMA FK FIDELITY] Mirror this composite FK group (primary parent).
+            table_fk_constraints.append({
+                "columns": [c['name'].upper() for c in group_cols],
+                "references_table": group_cols[0]['references_table'],
+                "references_pk": [c['references_pk'].upper() for c in group_cols],
+            })
 
         sql_lines.append(",\n".join(col_defs))
         

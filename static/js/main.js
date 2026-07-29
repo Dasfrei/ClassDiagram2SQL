@@ -189,7 +189,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             <h5 class="mt-3 fw-bold">Clean Audit!</h5>
                             <p class="text-muted">The UML diagram complies with all structural rules. No interventions were needed.</p>
                         </div>`;
-                    showStatus("success", "Validation Successful! ✅", "The diagram was generated without warnings or errors.");
+                    showStatus("success", "Validation Successful! ✅", "The diagram is perfectly structured.");
                 }
 
                 // Update SQL and Schema Preview
@@ -260,9 +260,27 @@ document.addEventListener("DOMContentLoaded", function () {
             html += `<li class="mb-4 schema-table-item">
                 <div class="fw-bold text-primary border-bottom pb-1 mb-2">${escapeHtml(table.table_name)}</div>
                 <ul class="list-unstyled ps-3 small font-monospace">`;
+            // Build a per-column map of every FK target from the table-level
+            // fk_constraints list, so a column that participates in more than one
+            // FK (e.g. the vertex of a diamond inheritance) shows one badge per
+            // parent instead of only its primary parent. Falls back to the legacy
+            // per-column references_table when fk_constraints is absent.
+            const fkTargetsByCol = {};
+            (table.fk_constraints || []).forEach(fk => {
+                (fk.columns || []).forEach(cn => {
+                    const key = String(cn).toUpperCase();
+                    (fkTargetsByCol[key] = fkTargetsByCol[key] || []).push(fk.references_table);
+                });
+            });
             table.columns.forEach(col => {
                 let badges = col.is_pk ? '<span class="badge bg-warning text-dark ms-2">PK</span>' : '';
-                badges += col.is_fk ? `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(col.references_table)}</span>` : '';
+                if (col.is_fk) {
+                    const targets = fkTargetsByCol[String(col.name).toUpperCase()]
+                        || (col.references_table ? [col.references_table] : []);
+                    targets.forEach(t => {
+                        badges += `<span class="badge bg-info text-dark ms-2">FK -> ${escapeHtml(t)}</span>`;
+                    });
+                }
                 badges += col.is_unique ? '<span class="badge bg-secondary ms-1">UNIQUE</span>' : '';
                 html += `<li class="mb-1"><strong>${escapeHtml(col.name)}</strong> (${escapeHtml(col.type)})${badges}</li>`;
             });
