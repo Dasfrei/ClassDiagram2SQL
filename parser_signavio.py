@@ -257,8 +257,8 @@ def parse_relationships(file_path):
             "target_id": actual_target_id,  
             "cardinality_start": edge["cardinality_start"],
             "cardinality_end": edge["cardinality_end"],
-            "role_start": edge["role_start"],
-            "role_end": edge["role_end"],
+            "role_start": slugify_name(edge["role_start"]),
+            "role_end": slugify_name(edge["role_end"]),
             "name": edge["name"]
         })
     return relationships, warnings_list

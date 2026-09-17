@@ -379,8 +379,8 @@ def parse_relationships(file_path):
                 "target_id": target_id,
                 "cardinality_start": format_card(end2['lower'], end2['upper']),
                 "cardinality_end": format_card(end1['lower'], end1['upper']),
-                "role_start": end2['role'],
-                "role_end": end1['role'],
+                "role_start": slugify_name(end2['role']),
+                "role_end": slugify_name(end1['role']),
                 "name": slugify_name(meta['_meta_name'])
             })
 
