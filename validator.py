@@ -4,6 +4,24 @@
 import re
 
 
+def open_tolerant(file_path):
+    """Read a model file into a text stream, tolerating a file that declares
+    UTF-8 but contains Latin-1 bytes (common when the export path or a name
+    has accented characters, e.g. '2\u00ba Ano'). Latin-1 maps every byte, so
+    no file is rejected over an encoding glitch. The XML encoding declaration
+    is removed because the content is already decoded to Unicode. Shared by
+    both parsers so the tolerance lives in a single place."""
+    import io
+    with open(file_path, 'rb') as _f:
+        raw = _f.read()
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        text = raw.decode('latin-1')
+    text = re.sub(r'(<\?xml[^>]*?)\s+encoding=["\'][^"\']*["\']', r'\1', text, count=1)
+    return io.StringIO(text)
+
+
 def is_many(card):
     """Shared 'many-side' test for a UML multiplicity, used by the validator and
     the rules engine. True for '*', 'n', 'm', ranges ending in those, and finite

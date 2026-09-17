@@ -6,7 +6,11 @@ import xml.etree.ElementTree as ET
 import json
 import unicodedata
 import re
+import validator
 from validator import Msg  # Import the centralized message catalog
+
+
+
 
 def slugify_name(text):
     """Remove accents, spaces and special characters, returning pure UPPER_CASE."""
@@ -57,7 +61,7 @@ def parse_simple(file_path):
     warnings_list = []
     
     # Initialize streaming parser
-    context = ET.iterparse(file_path, events=('start', 'end'))
+    context = ET.iterparse(validator.open_tolerant(file_path), events=('start', 'end'))
     context = iter(context)
     try:
         _, root = next(context)
@@ -184,7 +188,7 @@ def parse_relationships(file_path):
         'Annotation Edge', 'Dependency', 'Realization'
     ]
 
-    context = ET.iterparse(file_path, events=('start', 'end'))
+    context = ET.iterparse(validator.open_tolerant(file_path), events=('start', 'end'))
     context = iter(context)
     try:
         _, root = next(context)

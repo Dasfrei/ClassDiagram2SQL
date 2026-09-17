@@ -4,7 +4,11 @@
 import xml.etree.ElementTree as ET
 import unicodedata
 import re
+import validator
 from validator import Msg
+
+
+
 
 def slugify_name(text):
     """Remove accents, spaces and special characters, returning pure UPPER_CASE."""
@@ -44,7 +48,7 @@ def parse_simple(file_path):
     # Initialize an empty list to keep track of discovered model or package names
     model_names = []
     
-    context = ET.iterparse(file_path, events=('start', 'end'))
+    context = ET.iterparse(validator.open_tolerant(file_path), events=('start', 'end'))
     context = iter(context)
     try:
         _, root = next(context)
@@ -209,7 +213,7 @@ def parse_relationships(file_path):
     assoc_classes = []
     current_class_id = None
 
-    context = ET.iterparse(file_path, events=('start', 'end'))
+    context = ET.iterparse(validator.open_tolerant(file_path), events=('start', 'end'))
     context = iter(context)
     try:
         _, root = next(context)
