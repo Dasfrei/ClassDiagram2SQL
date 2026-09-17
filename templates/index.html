@@ -122,7 +122,15 @@
                                         <strong class="text-dark">Role Names (Anti-Collision):</strong> If you draw multiple lines between the same two classes (or a self-referencing line), you must provide distinct <strong>Role Names</strong> to prevent column collisions.
                                     </li>
                                     <li class="mb-1">
-                                        <strong class="text-dark">Data Types:</strong> Standard SQL types are supported (Integer, Varchar, Numeric, Boolean, Date, etc.). Unsupported types will safely fallback to <code>VARCHAR(255)</code>.
+                                        <strong class="text-dark">Data Types:</strong> Standard SQL types are supported. The most common ones:
+                                        <ul class="mt-1 mb-1" style="list-style-type: circle;">
+                                            <li><strong>Whole numbers:</strong> <code>int</code>, <code>bigint</code>, <code>smallint</code></li>
+                                            <li><strong>Text:</strong> <code>varchar(n)</code>, <code>char(n)</code>, <code>text</code></li>
+                                            <li><strong>Decimals:</strong> <code>decimal(p,s)</code>, <code>float</code>, <code>double</code></li>
+                                            <li><strong>Date &amp; time:</strong> <code>date</code>, <code>time</code>, <code>datetime</code>, <code>timestamp</code></li>
+                                            <li><strong>Boolean:</strong> <code>boolean</code></li>
+                                        </ul>
+                                        For <code>varchar</code>/<code>char</code> give a length (e.g. <code>varchar(50)</code>) and for <code>decimal</code> give precision and scale (e.g. <code>decimal(10,2)</code>); if omitted, the engine uses <code>varchar(255)</code> / <code>decimal(10,2)</code>. Other standard SQL types are also accepted, and any unknown type safely falls back to <code>VARCHAR(255)</code>.
                                     </li>
                                 </ul>
 
