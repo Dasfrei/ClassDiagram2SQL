@@ -2,6 +2,8 @@
 # RULES_ENGINE.PY
 # ==============================================================================
 from validator import Msg, is_many, has_finite_bound, describe_cardinality_mapping
+import itertools
+_FKG_SEQ = itertools.count(1)   # one fk_group per injected FK, even to the same table
 
 def _get_pk_type(class_data):
     """
@@ -178,7 +180,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
     # --- COMPOSITE PK PATH ---
     pk_cols = _get_pk_cols(referenced_class)
     if len(pk_cols) > 1:
-        group_id = f"fkg_{ref_name}_{id(target_class)}"
+        group_id = f"fkg_{ref_name}_{id(target_class)}_{next(_FKG_SEQ)}"
         for pk_col in pk_cols:
             pk_col_name = pk_col['name']
             if role_name:
@@ -197,6 +199,7 @@ def inject_foreign_key(classes_dict, target_id, referenced_id, warnings_list, ro
                 "references_table": referenced_class['table_name'],
                 "references_pk": pk_col_name,
                 "is_unique": False,
+                "fk_unique": is_unique,   # 1:1 -> the column group is unique as a whole
                 "is_pk": is_pk,
                 "on_delete": on_delete
             })
@@ -370,6 +373,46 @@ def create_junction_table(classes_dict, source_id, target_id, warnings_list, rel
         "columns": junction_columns
     }
     warnings_list.append(Msg.WARN_JUNCTION.format(table=table_name))
+
+def _fold_assoc_attributes(classes_dict, rel, assoc_class_id, c_start, c_end, warnings_list):
+    """Association class over a 1:N or 1:1 relationship. The plain-association
+    branch has already placed the FK: on the "many" side for 1:N, on the target
+    for 1:1. That table has exactly one row per link, so the class's own
+    attributes move onto it and no separate table is created. A name already
+    used there gets the class name as prefix, so no attribute is lost."""
+    assoc = classes_dict.get(assoc_class_id)
+    if not assoc:
+        return
+    if _is_many(c_start) and not _is_many(c_end):
+        holder_id = rel['source_id']
+        kind = "1:N"
+    else:
+        holder_id = rel['target_id']
+        kind = "1:N" if _is_many(c_end) else "1:1"
+    holder = classes_dict.get(holder_id)
+    if not holder or holder_id == assoc_class_id:
+        return
+    a_name = assoc['table_name'].upper()
+    moved = []
+    for col in assoc.get('columns', []):
+        if col.get('is_fk') or col.get('references_table') or col.get('is_surrogate'):
+            continue
+        new_col = dict(col)
+        new_col['is_pk'] = False          # it no longer identifies its own table
+        base = str(col['name']).upper()
+        if base.startswith('PK_'):
+            base = base[3:]
+        taken = {str(c.get('name', '')).upper() for c in holder.get('columns', [])}
+        if base in taken:
+            base = f"{a_name}_{base}"
+        new_col['name'] = _get_safe_column_name(holder, base, warnings_list)
+        holder['columns'].append(new_col)
+        moved.append(new_col['name'])
+    del classes_dict[assoc_class_id]
+    warnings_list.append(Msg.WARN_ASSOC_FOLDED.format(
+        assoc=a_name, kind=kind, table=holder['table_name'].upper(),
+        cols=", ".join(moved) if moved else "(no attributes)"))
+
 
 def transform_to_associative_table(classes_dict, source_id, target_id, assoc_class_id, warnings_list):
     """
@@ -670,6 +713,20 @@ def apply_relational_rules(classes_dict, relationships_list):
             # we key on source_id to make that lookup work for both parsers.
             associative_map[rel['source_id']] = rel['target_id']
 
+    # Association classes that are also an end of some other relationship (or of
+    # a generalization). These cannot be folded away over a 1:N relationship,
+    # because other tables must still be able to reference them.
+    _ac_ids = set(associative_map.values())
+    _ac_edges = set(associative_map.keys())
+    _ac_referenced = set()
+    for _r in relationships_list:
+        if _r['type'] == 'Annotation Edge' or _r.get('edge_id') in _ac_edges:
+            continue
+        for _end in (_r['source_id'], _r['target_id']):
+            if _end in _ac_ids:
+                _ac_referenced.add(_end)
+    _ac_keep_adjust = []   # (assoc_class_id, rel) kept as a table over 1:N
+
     # Step 5: Detect conflicting parallel relationships (Multiple edges between same tables)
     pair_counts = {}
     valid_rel_types = ['UndirectedAssociation', 'Aggregation', 'Composition']
@@ -962,9 +1019,11 @@ def apply_relational_rules(classes_dict, relationships_list):
         _rt = _resolved_type(_r)
         _cs = _r.get('cardinality_start', '')
         _ce = _r.get('cardinality_end', '')
-        if _rt in ('Composition', 'Aggregation'):
+        if _rt == 'Composition':
             return {_r['source_id']}                          # reads whole (source)
-        if _rt in ('UndirectedAssociation', 'Association', 'DirectedAssociation'):
+        # An aggregation places its FK exactly like a plain association (N:M,
+        # 1:N, N:1, 1:1), so it reads the same PKs.
+        if _rt in ('UndirectedAssociation', 'Association', 'DirectedAssociation', 'Aggregation'):
             if _is_many_card(_cs) and _is_many_card(_ce):
                 return {_r['source_id'], _r['target_id']}      # N:M reads both
             if _cs in ('1', '0..1', '') and _is_many_card(_ce):
@@ -1074,20 +1133,30 @@ def apply_relational_rules(classes_dict, relationships_list):
 
         # If either end has a finite bound ('6', '2..8'), the relationship is still
         # mapped (1:N/N:1/N:M) but SQL can't enforce the count — warn how it was read.
-        if not associative_map.get(rel.get('edge_id')) \
+        # ASSOCIATION CLASS: the table it becomes depends on the multiplicity.
+        #   N:M -> an intermediate table (its own row per link).
+        #   1:N / 1:1 -> no table: the FK goes where the plain association puts
+        #   it, and the class's attributes move onto that same table. Exception:
+        #   over 1:N, a class that other relationships reference stays a table,
+        #   keyed on the FK to the "many" side only.
+        assoc_class_id = associative_map.get(rel.get('edge_id'))
+        _ac_nm = bool(assoc_class_id) and _is_many(c_start) and _is_many(c_end)
+        _ac_one_n = bool(assoc_class_id) and (_is_many(c_start) != _is_many(c_end))
+        _ac_keep = _ac_one_n and assoc_class_id in _ac_referenced
+        _ac_fold = bool(assoc_class_id) and not _ac_nm and not _ac_keep \
+                   and assoc_class_id not in _ac_referenced
+
+        if (not assoc_class_id or not (_ac_nm or _ac_keep)) \
            and (has_finite_bound(c_start) or has_finite_bound(c_end)):
             _is_self = (rel['source_id'] == rel['target_id'])
             _mapping = describe_cardinality_mapping(c_start, c_end, is_self=_is_self)
             warnings_list.append(Msg.WARN_CARDINALITY.format(
                 src=src_name, tgt=tgt_name, cs=c_start, ce=c_end, mapping=_mapping))
 
-        # STRICT ASSOCIATION CLASS SEPARATION
-        assoc_class_id = associative_map.get(rel.get('edge_id'))
-        
-        if assoc_class_id:
-            # Association Classes always resolve as an intermediate table, 
-            # bypassing standard cardinality logic.
+        if assoc_class_id and (_ac_nm or _ac_keep or not _ac_fold):
             transform_to_associative_table(classes_dict, rel['source_id'], rel['target_id'], assoc_class_id, warnings_list)
+            if _ac_keep:
+                _ac_keep_adjust.append((assoc_class_id, rel))
             
         # Standard Many-to-Many (N:M)
         # _is_many() handles *, n, m, 0..*, 1..*, 0..n, etc. so that non-asterisk
@@ -1119,7 +1188,15 @@ def apply_relational_rules(classes_dict, relationships_list):
             # role_start in case the student placed the role on the source end.
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_end', '') or rel.get('role_start', '')
+            _cols_before = {id(_c) for _c in classes_dict.get(rel['target_id'], {}).get('columns', [])}
             inject_foreign_key(classes_dict, rel['target_id'], rel['source_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
+            if rel_type == 'Composition' and not is_self_reference and c_start.startswith('0'):
+                # Optional whole (0..1): the part can exist on its own, so it cannot
+                # take its identity from the whole. It keeps its own key; the link is
+                # an optional FK that is still deleted with the whole (CASCADE).
+                warnings_list.append(Msg.WARN_OPTIONAL_WHOLE.format(
+                    whole=classes_dict.get(rel['source_id'], {}).get('table_name', '').upper(),
+                    part=classes_dict.get(rel['target_id'], {}).get('table_name', '').upper()))
 
             # ── WEAK ENTITY (inline) ──────────────────────────────────────
             # For every Composition (non self-referencing) the child gets a
@@ -1133,7 +1210,7 @@ def apply_relational_rules(classes_dict, relationships_list):
             #   sequence_col = auto-injected CHILD_SEQUENCE_NUMBER (integer not null)
             #   Action: inject sequence column, promote FK_PARENT_ID to PK.
             # ---------------------------------------------------------------
-            if rel_type == 'Composition' and not is_self_reference:
+            if rel_type == 'Composition' and not is_self_reference and not c_start.startswith('0'):
                 _child_data  = classes_dict.get(rel['target_id'], {})
                 _parent_name = classes_dict.get(rel['source_id'], {}).get('table_name', '').upper()
 
@@ -1144,7 +1221,8 @@ def apply_relational_rules(classes_dict, relationships_list):
                 # weak entity — not just the first one found.
                 _parent_fk_cols = [
                     _col for _col in _child_data.get('columns', [])
-                    if (_col.get('is_fk')
+                    if (id(_col) not in _cols_before      # only this composition's FK
+                        and _col.get('is_fk')
                         and _col.get('references_table', '').upper() == _parent_name
                         and not _col.get('is_pk')
                         and not _col.get('is_weak_entity_pk'))
@@ -1203,6 +1281,11 @@ def apply_relational_rules(classes_dict, relationships_list):
             role = (rel_name if (is_conflict and rel_name) else '') \
                    or rel.get('role_start', '') or rel.get('role_end', '')
             inject_foreign_key(classes_dict, rel['source_id'], rel['target_id'], warnings_list, role, is_nullable=is_nullable, on_delete=on_delete)
+
+        # Association class over 1:N or 1:1: the branch above placed the FK;
+        # the class's own attributes now join the table that holds it.
+        if _ac_fold:
+            _fold_assoc_attributes(classes_dict, rel, assoc_class_id, c_start, c_end, warnings_list)
 
     # --------------------------------------------------------------------------
     # PASS 3: Re-process deferred association classes with composite PK targets
@@ -1293,6 +1376,37 @@ def apply_relational_rules(classes_dict, relationships_list):
             warnings_list
         )
 
+
+    # --------------------------------------------------------------------------
+    # PASS 3b: Association classes kept as a table over a 1:N relationship
+    # --------------------------------------------------------------------------
+    # Referenced by other relationships, these could not be folded. Their key is
+    # narrowed to the FK towards the "many" side, and the FK towards the "one"
+    # side becomes a mandatory non-key column — so each "many" row links to at
+    # most one "one" row, as the multiplicity requires. Runs after Pass 3 so a
+    # composite-key re-run cannot undo it.
+    for _ac_id, _arel in _ac_keep_adjust:
+        _ac = classes_dict.get(_ac_id)
+        if not _ac or _arel['source_id'] == _arel['target_id']:
+            continue
+        _start_many = _is_many(_arel.get('cardinality_start', ''))
+        _many_id = _arel['source_id'] if _start_many else _arel['target_id']
+        _one_id = _arel['target_id'] if _start_many else _arel['source_id']
+        _one, _many = classes_dict.get(_one_id), classes_dict.get(_many_id)
+        if not _one or not _many:
+            continue
+        _one_name = _one['table_name'].upper()
+        _changed = False
+        for _c in _ac['columns']:
+            if _c.get('is_fk') and _c.get('is_pk') \
+               and str(_c.get('references_table', '')).upper() == _one_name:
+                _c['is_pk'] = False
+                _t = str(_c.get('type', 'integer')).lower().replace(' not null', '').replace(' null', '').strip()
+                _c['type'] = f"{_t} not null"
+                _changed = True
+        if _changed:
+            warnings_list.append(Msg.WARN_ASSOC_KEPT.format(
+                assoc=_ac['table_name'].upper(), many=_many['table_name'].upper(), one=_one_name))
 
     # --------------------------------------------------------------------------
     # PASS 4: Resolve deferred inheritance (parent is a composition part)

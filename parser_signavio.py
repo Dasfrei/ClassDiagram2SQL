@@ -261,4 +261,4 @@ def parse_relationships(file_path):
             "role_end": slugify_name(edge["role_end"]),
             "name": edge["name"]
         })
-    return relationships, warnings_list
+    return validator.normalize_relationships(relationships), warnings_list

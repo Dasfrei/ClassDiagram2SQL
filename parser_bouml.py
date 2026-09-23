@@ -401,4 +401,4 @@ def parse_relationships(file_path):
                 "role_start": "", "role_end": "", "name": ""
             })
         
-    return relationships, warnings_list
+    return validator.normalize_relationships(relationships), warnings_list

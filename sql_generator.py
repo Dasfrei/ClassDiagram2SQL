@@ -89,13 +89,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
         col_defs = []
         pk_cols = []
         schema_cols = []  # tracks the final column state for schema_data
-        # [SCHEMA FK FIDELITY] Table-level list of EVERY foreign key emitted in the
-        # SQL for this table (single-column, composite fk_group, and diamond
-        # extra_fks). Built in parallel with alter_statements so the preview and
-        # audit report can reflect all FKs a column participates in — not just the
-        # single primary parent recorded per-column in references_table. Each entry:
-        # {"columns": [...], "references_table": str, "references_pk": [...]}.
-        table_fk_constraints = []
         # Tracks constraint names already emitted for this table to prevent
         # duplicate constraint names that would cause a runtime SQL error.
         emitted_constraints = set()
@@ -214,12 +207,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                         f"   references {ref_table}({ref_pk})\n"
                         f"   on delete {delete_rule} on update cascade\n;"
                     )
-                    # [SCHEMA FK FIDELITY] Mirror this single-column FK.
-                    table_fk_constraints.append({
-                        "columns": [name],
-                        "references_table": col['references_table'],
-                        "references_pk": [ref_pk],
-                    })
 
             # Record column final state for schema_data
             schema_col = {
@@ -233,13 +220,9 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 schema_col["references_table"] = col['references_table']
             schema_cols.append(schema_col)
 
-        # [SCHEMA FK FIDELITY] table_fk_constraints is attached by reference; the
-        # extra_fks and fk_group blocks below still append to the same list, so the
-        # sealed schema_data entry reflects every FK once those blocks complete.
         schema_data[node_id] = {
             "table_name": data['table_name'],
-            "columns": schema_cols,
-            "fk_constraints": table_fk_constraints
+            "columns": schema_cols
         }
 
         # -----------------------------------------------------------------------
@@ -270,12 +253,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                     f"   references {ref_table}({refs_str})\n"
                     f"   on delete {delete_rule} on update cascade\n;"
                 )
-                # [SCHEMA FK FIDELITY] Mirror this composite diamond FK (extra parent).
-                table_fk_constraints.append({
-                    "columns": col_names,
-                    "references_table": extra_fk['references_table'],
-                    "references_pk": ref_pks,
-                })
                 continue
 
             col_name  = extra_fk['column_name'].upper()
@@ -292,12 +269,6 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                 f"   references {ref_table}({ref_pk})\n"
                 f"   on delete {delete_rule} on update cascade\n;"
             )
-            # [SCHEMA FK FIDELITY] Mirror this single-column diamond FK (extra parent).
-            table_fk_constraints.append({
-                "columns": [col_name],
-                "references_table": extra_fk['references_table'],
-                "references_pk": [ref_pk],
-            })
 
         # -----------------------------------------------------------------------
         # [COMPOSITE FK SUPPORT] COMPOSITE FK GROUP CONSTRAINTS
@@ -321,18 +292,19 @@ def generate_sql(processed_classes, metadata=None, dialect="ansi"):
                     suffix += 1
                 constraint_name = f"{base}_{suffix}"
             emitted_constraints.add(constraint_name)
+            if any(c.get('fk_unique') for c in group_cols):
+                # 1:1 towards a composite key: the FK columns are unique together.
+                uq_name = f"UQ_{constraint_name[3:]}"[:63]
+                alter_statements.append(
+                    f"alter table {table_name}\n"
+                    f"   add constraint {uq_name} unique ({fk_col_names})\n;"
+                )
             alter_statements.append(
                 f"alter table {table_name}\n"
                 f"   add constraint {constraint_name} foreign key ({fk_col_names})\n"
                 f"   references {ref_table}({ref_pk_names})\n"
                 f"   on delete {delete_rule} on update cascade\n;"
             )
-            # [SCHEMA FK FIDELITY] Mirror this composite FK group (primary parent).
-            table_fk_constraints.append({
-                "columns": [c['name'].upper() for c in group_cols],
-                "references_table": group_cols[0]['references_table'],
-                "references_pk": [c['references_pk'].upper() for c in group_cols],
-            })
 
         sql_lines.append(",\n".join(col_defs))
         
@@ -501,20 +473,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
     for key, data in data_source.items():
         real_table_name = data.get('table_name', key)
         report_lines.append(f"TABLE: {real_table_name.upper()}")
-
-        # [SCHEMA FK FIDELITY] Map each column to EVERY FK target it participates
-        # in, using the table-level fk_constraints list produced by generate_sql.
-        # This lets the data dictionary show both parents at a diamond-inheritance
-        # vertex, matching the generated SQL, instead of only the primary parent
-        # recorded per-column in references_table. Falls back to the per-column
-        # scalar when fk_constraints is absent (e.g. schema_data not provided).
-        fk_targets_by_col = {}
-        for fk in data.get('fk_constraints', []):
-            for cn in fk.get('columns', []):
-                fk_targets_by_col.setdefault(str(cn).upper(), []).append(
-                    str(fk.get('references_table', '')).upper()
-                )
-
+        
         for col in data['columns']:
             # Skip empty column names
             if not col.get('name') or not str(col['name']).strip(): 
@@ -522,13 +481,7 @@ def generate_audit_report(processed_classes, metadata=None, dialect="ansi", sche
                 
             flags = []
             if col.get('is_pk'): flags.append("PK")
-            if col.get('is_fk'):
-                targets = fk_targets_by_col.get(str(col['name']).upper())
-                if targets:
-                    for t in targets:
-                        flags.append(f"FK -> {t}")
-                else:
-                    flags.append(f"FK -> {col.get('references_table', '').upper()}")
+            if col.get('is_fk'): flags.append(f"FK -> {col.get('references_table', '').upper()}")
             if col.get('is_unique'): flags.append("UNIQUE")
 
             flag_str = f" [{', '.join(flags)}]" if flags else ""

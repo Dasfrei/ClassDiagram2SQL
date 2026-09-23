@@ -22,6 +22,63 @@ def open_tolerant(file_path):
     return io.StringIO(text)
 
 
+_CARD_SINGLE = re.compile(r'^(\*|[nmNM]|\d+)$')
+_CARD_RANGE = re.compile(r'^(\d+)\.\.(\*|[nmNM]|\d+)$')
+
+
+def normalize_cardinality(card):
+    """Canonical form of a UML multiplicity: surrounding and inner spaces removed,
+    and a range whose bounds are equal collapsed to one number ('1..1' -> '1'),
+    so every downstream check sees the same notation whatever the tool wrote."""
+    c = re.sub(r'\s+', '', card or '')
+    m = _CARD_RANGE.match(c)
+    if m and m.group(2).isdigit() and m.group(1) == m.group(2):
+        return m.group(1)
+    return c
+
+
+def is_valid_cardinality(card):
+    """True for a well-formed multiplicity with an upper bound of at least 1:
+    '1', '*', 'n', '6', '0..1', '1..*', '2..5'. False for '0', '0..0', '1..',
+    'x', or a range whose upper bound is below its lower bound."""
+    c = normalize_cardinality(card)
+    if _CARD_SINGLE.match(c):
+        return not c.isdigit() or int(c) >= 1
+    m = _CARD_RANGE.match(c)
+    if not m:
+        return False
+    low, up = m.group(1), m.group(2)
+    if up.isdigit():
+        return int(up) >= 1 and int(up) >= int(low)
+    return True
+
+
+def normalize_relationships(relationships):
+    """Entry-point normalization shared by both parsers.
+    1) Multiplicities are put in canonical form (see normalize_cardinality).
+    2) A composition is oriented whole -> part. The whole is the end whose
+       multiplicity is at most one; when a tool exports it as the target
+       (BOUML follows the memberEnd order), source and target are swapped
+       together with their multiplicities and roles, so the validator and the
+       rules engine, which read the source as the whole, see it correctly."""
+    for rel in relationships:
+        if rel.get('type') in ('Generalization', 'Annotation Edge'):
+            continue
+        rel['cardinality_start'] = normalize_cardinality(rel.get('cardinality_start', ''))
+        rel['cardinality_end'] = normalize_cardinality(rel.get('cardinality_end', ''))
+        is_comp = (rel.get('type') == 'Composition'
+                   or rel.get('aggregation', 'none') == 'composite')
+        if (is_comp and rel['source_id'] != rel['target_id']
+                and is_many(rel['cardinality_start'])
+                and not is_many(rel['cardinality_end'])):
+            rel['source_id'], rel['target_id'] = rel['target_id'], rel['source_id']
+            rel['cardinality_start'], rel['cardinality_end'] = \
+                rel['cardinality_end'], rel['cardinality_start']
+            rel['role_start'], rel['role_end'] = \
+                rel.get('role_end', ''), rel.get('role_start', '')
+    return relationships
+
+
 def is_many(card):
     """Shared 'many-side' test for a UML multiplicity, used by the validator and
     the rules engine. True for '*', 'n', 'm', ranges ending in those, and finite
@@ -84,6 +141,10 @@ class Msg:
     ERR_SWAPPED_FIELDS = (
         "Modeling Error: Swapped Role and Cardinality fields detected between '{src}' and '{tgt}'.\n"
         "-> Cardinalities (e.g., '1', '*') go in the Cardinality fields; role names go in the Role fields."
+    )
+    ERR_INVALID_CARD = (
+        "Modeling Error: The relationship between '{src}' and '{tgt}' has an invalid multiplicity ('{card}').\n"
+        "-> Use a number or '*' ('1', '*', '6'), or a range 'min..max' with max of at least 1 ('0..1', '1..*', '2..5')."
     )
     ERR_DANGLING_REL = (
         "Modeling Error: A '{rel_type}' line is floating and not connected at both ends.\n"
@@ -278,6 +339,9 @@ class Msg:
     WARN_PK_REUSED = "[PK Reused] Table '{table}': manual primary key '{col}' was reused as a foreign key to '{ref_table}'."
     
     WARN_ASSOC_MATCH = "[PK Matched] Table '{table}': user-defined composite primary key matched by column name.\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
+    WARN_OPTIONAL_WHOLE = "[Optional Whole] Composition '{whole}' - '{part}': the whole has multiplicity 0..1, so '{part}' can exist without it. '{part}' keeps its own primary key; the link is an optional foreign key, deleted together with the whole."
+    WARN_ASSOC_FOLDED = "[Fields Merged] Association class '{assoc}' sits on a {kind} relationship, so no separate table was created; its attributes were added to '{table}': {cols}."
+    WARN_ASSOC_KEPT = "[Key Adjusted] Association class '{assoc}' sits on a 1:N relationship but is linked to other classes, so it was kept as a table; its primary key is the foreign key to '{many}' only, so each '{many}' row has at most one '{one}'."
     
     WARN_ASSOC_SELF_REF = "[Self-Ref Assoc] Table '{table}': a self-referencing association was detected. A safe positional fallback was applied:\n-> '{col1}' → {t1}({pk1})\n-> '{col2}' → {t2}({pk2})"
     
@@ -697,6 +761,12 @@ def validate_model(classes_dict, relationships_list):
                 raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
             if re.match(r'^[A-Za-z_]', card_end) and re.match(r'^[\d*]', rel.get('role_end', '')):
                 raise ValueError(Msg.ERR_SWAPPED_FIELDS.format(src=src_name, tgt=tgt_name))
+
+            # A multiplicity the rules engine cannot classify would otherwise make
+            # the relationship vanish from the schema without any message.
+            for _card in (card_start, card_end):
+                if not is_valid_cardinality(_card):
+                    raise ValueError(Msg.ERR_INVALID_CARD.format(src=src_name, tgt=tgt_name, card=_card))
             # Composition with N:M is semantically invalid: a part belongs to exactly
             # one whole. Block only when BOTH ends are "many" (*, n, m) — a composition
             # with one "many" end (1—* or *—1) is a valid 1:N in either orientation.
