@@ -1,0 +1,49 @@
+==============================================================================
+                 ClassDiagram2SQL v1.0 - AUDIT REPORT                 
+==============================================================================
+Project Type   : Master's Degree Final Project
+Institution    : ISCTE University Institute of Lisbon
+Author         : Daniel Freire
+Contact        : dasfe@iscte-iul.pt
+Advisors       : ['António Trigo', 'Bráulio Alturas']
+Original Model : model.xml
+Source Tool    : SAP Signavio (XML)
+Target Engine  : MYSQL
+Generated On   : 2026-12-05 23:39:12 +0000
+------------------------------------------------------------------------------
+Total Tables Generated : 3
+Total Interventions    : 1
+==============================================================================
+
+[1. EXECUTIVE SUMMARY]
+- Tables Created              : 3
+- Total Columns               : 6 (Avg: 2.0 per table)
+- Foreign Keys                : 3
+- Unique Constraints          : 0
+- Recursive Relationships     : 0
+- Primary Keys Source         : 3 Natural vs 0 Artificial (Injected)
+- Inheritance Chains Resolved : 0
+- Junction Tables (N:M)       : 1
+
+
+
+[2. VALIDATION WARNINGS & FALLBACKS]
+[Table Added] Intermediate table 'STUDENTGROUP_STUDENT' was created to resolve a Many-to-Many (*..*) relationship.
+
+
+[3. DATA DICTIONARY BLUEPRINT]
+
+TABLE: STUDENTGROUP
+  - YEAR (INT) [PK]
+  - ABBREVIATION (VARCHAR(10)) [PK]
+
+TABLE: STUDENT
+  - NUMBER (INT) [PK]
+
+TABLE: STUDENTGROUP_STUDENT
+  - FK_STUDENTGROUP_YEAR (INT) [PK, FK -> STUDENTGROUP]
+  - FK_STUDENTGROUP_ABBREVIATION (VARCHAR(10)) [PK, FK -> STUDENTGROUP]
+  - FK_STUDENT_NUMBER (INT) [PK, FK -> STUDENT]
+
+==============================================================================
+END OF REPORT

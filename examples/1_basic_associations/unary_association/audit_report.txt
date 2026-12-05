@@ -1,0 +1,42 @@
+==============================================================================
+                 ClassDiagram2SQL v1.0 - AUDIT REPORT                 
+==============================================================================
+Project Type   : Master's Degree Final Project
+Institution    : ISCTE University Institute of Lisbon
+Author         : Daniel Freire
+Contact        : dasfe@iscte-iul.pt
+Advisors       : ['António Trigo', 'Bráulio Alturas']
+Original Model : model.xml
+Source Tool    : SAP Signavio (XML)
+Target Engine  : MYSQL
+Generated On   : 2026-12-05 23:39:11 +0000
+------------------------------------------------------------------------------
+Total Tables Generated : 1
+Total Interventions    : 1
+==============================================================================
+
+[1. EXECUTIVE SUMMARY]
+- Tables Created              : 1
+- Total Columns               : 3 (Avg: 3.0 per table)
+- Foreign Keys                : 1
+- Unique Constraints          : 0
+- Recursive Relationships     : 1
+- Primary Keys Source         : 1 Natural vs 0 Artificial (Injected)
+- Inheritance Chains Resolved : 0
+- Junction Tables (N:M)       : 0
+
+
+
+[2. VALIDATION WARNINGS & FALLBACKS]
+[Recursive FK] A self-referencing relationship was detected on table 'EMPLOYEE'. Foreign keys were adapted automatically.
+
+
+[3. DATA DICTIONARY BLUEPRINT]
+
+TABLE: EMPLOYEE
+  - ID (INT) [PK]
+  - NAME (VARCHAR(100))
+  - FK_SUBORDINATE_EMPLOYEE_ID (INT) [FK -> EMPLOYEE]
+
+==============================================================================
+END OF REPORT

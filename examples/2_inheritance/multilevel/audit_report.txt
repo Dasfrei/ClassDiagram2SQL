@@ -1,0 +1,48 @@
+==============================================================================
+                 ClassDiagram2SQL v1.0 - AUDIT REPORT                 
+==============================================================================
+Project Type   : Master's Degree Final Project
+Institution    : ISCTE University Institute of Lisbon
+Author         : Daniel Freire
+Contact        : dasfe@iscte-iul.pt
+Advisors       : ['António Trigo', 'Bráulio Alturas']
+Original Model : model.xml
+Source Tool    : SAP Signavio (XML)
+Target Engine  : MYSQL
+Generated On   : 2026-12-05 23:39:11 +0000
+------------------------------------------------------------------------------
+Total Tables Generated : 3
+Total Interventions    : 0
+==============================================================================
+
+[1. EXECUTIVE SUMMARY]
+- Tables Created              : 3
+- Total Columns               : 5 (Avg: 1.7 per table)
+- Foreign Keys                : 2
+- Unique Constraints          : 0
+- Recursive Relationships     : 0
+- Primary Keys Source         : 3 Natural vs 0 Artificial (Injected)
+- Inheritance Chains Resolved : 2
+- Junction Tables (N:M)       : 0
+
+
+
+[2. VALIDATION WARNINGS & FALLBACKS]
+[Clean Audit] The UML diagram complied with all structural rules. No interventions were needed.
+
+
+[3. DATA DICTIONARY BLUEPRINT]
+
+TABLE: ANIMAL
+  - ID (INT) [PK]
+
+TABLE: MAMMAL
+  - ID (INT) [PK, FK -> ANIMAL]
+  - COAT (VARCHAR(50))
+
+TABLE: DOG
+  - ID (INT) [PK, FK -> MAMMAL]
+  - BREED (VARCHAR(50))
+
+==============================================================================
+END OF REPORT

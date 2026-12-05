@@ -1,0 +1,45 @@
+==============================================================================
+                 ClassDiagram2SQL v1.0 - AUDIT REPORT                 
+==============================================================================
+Project Type   : Master's Degree Final Project
+Institution    : ISCTE University Institute of Lisbon
+Author         : Daniel Freire
+Contact        : dasfe@iscte-iul.pt
+Advisors       : ['António Trigo', 'Bráulio Alturas']
+Original Model : model.xml
+Source Tool    : SAP Signavio (XML)
+Target Engine  : MYSQL
+Generated On   : 2026-12-05 23:39:11 +0000
+------------------------------------------------------------------------------
+Total Tables Generated : 2
+Total Interventions    : 1
+==============================================================================
+
+[1. EXECUTIVE SUMMARY]
+- Tables Created              : 2
+- Total Columns               : 4 (Avg: 2.0 per table)
+- Foreign Keys                : 1
+- Unique Constraints          : 0
+- Recursive Relationships     : 0
+- Primary Keys Source         : 2 Natural vs 0 Artificial (Injected)
+- Inheritance Chains Resolved : 0
+- Junction Tables (N:M)       : 0
+
+
+
+[2. VALIDATION WARNINGS & FALLBACKS]
+[Bounds Not Enforced] Relationship between 'PROJECT' and 'TASK' uses a finite multiplicity ('1'--'2..5'). It was mapped as 1:N (a foreign key is added on the '2..5' side). Note: the numeric bounds are not enforced by the database; validate exact counts in the application.
+
+
+[3. DATA DICTIONARY BLUEPRINT]
+
+TABLE: PROJECT
+  - CODE (INT) [PK]
+
+TABLE: TASK
+  - ID (INT) [PK]
+  - TITLE (VARCHAR(50))
+  - FK_PROJECT_CODE (INT) [FK -> PROJECT]
+
+==============================================================================
+END OF REPORT

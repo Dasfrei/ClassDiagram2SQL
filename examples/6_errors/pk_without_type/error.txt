@@ -1,0 +1,3 @@
+Modeling Error: Primary Key attribute 'ID_CARD' in class 'PERSON' has no data type defined.
+-> The PK is the spine of the table and every FK that references it inherits its type.
+-> Specify a type (e.g., INT, BIGINT, VARCHAR(36)).

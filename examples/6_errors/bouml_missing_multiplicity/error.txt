@@ -1,0 +1,2 @@
+Modeling Error: The relationship between 'COURSE' and 'DEGREE' has no multiplicity defined.
+-> Specify the cardinalities (e.g., '1', '*', '0..1') at both ends.

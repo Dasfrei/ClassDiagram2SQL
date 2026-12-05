@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<rdf:RDF xmlns:admin="http://webns.net/mvcb/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:foaf="http://xmlns.com/foaf/0.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:h="http://www.w3.org/1999/xhtml" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:doap="http://usefulinc.com/ns/doap#">
+    <rdf:Description rdf:about="">
+        <admin:generatorAgent rdf:resource="http://purl.org/NET/erdf/extract"/>
+    </rdf:Description>
+    <rdf:Description rdf:about=""/>
+    <rdf:Description rdf:about="#sid-C2980CCE-BE08-4DCC-91AD-1B1EBFFB6D47">
+        <ns0:type xmlns:ns0="http://oryx-editor.org/">ComplexClass</ns0:type>
+        <ns1:bounds xmlns:ns1="http://oryx-editor.org/">569.9999815970665,76.99999970197678,449.9999815970665,19.99999970197678</ns1:bounds>
+        <ns2:color xmlns:ns2="http://oryx-editor.org/">#ffffff</ns2:color>
+        <ns3:classname xmlns:ns3="http://oryx-editor.org/">Person</ns3:classname>
+        <ns4:attributescomplex xmlns:ns4="http://oryx-editor.org/">{"totalCount":1,"items":[{"multiplicity":"","visibility":"","name":"pk_id","property":"","defaultvalue":"","type":"int"}]}</ns4:attributescomplex>
+        <ns5:methods xmlns:ns5="http://oryx-editor.org/"/>
+        <ns6:methodscomplex xmlns:ns6="http://oryx-editor.org/"/>
+        <ns7:description xmlns:ns7="http://oryx-editor.org/"/>
+        <ns8:attributes xmlns:ns8="http://oryx-editor.org/"/>
+        <ns9:abstract xmlns:ns9="http://oryx-editor.org/">false</ns9:abstract>
+        <ns10:keyword xmlns:ns10="http://oryx-editor.org/"/>
+        <ns11:bordercolor xmlns:ns11="http://oryx-editor.org/">#000000</ns11:bordercolor>
+        <ns12:docker xmlns:ns12="http://oryx-editor.org/"> # </ns12:docker>
+        <ns13:outgoing xmlns:ns13="http://raziel.org/" rdf:resource="#sid-18EDA5CD-C695-4060-B3A5-7093A529340D"/>
+        <ns14:target xmlns:ns14="http://raziel.org/" rdf:resource="#sid-18EDA5CD-C695-4060-B3A5-7093A529340D"/>
+        <ns15:outgoing xmlns:ns15="http://raziel.org/" rdf:resource="#sid-3DBB1B98-48EC-46B4-AC36-BA024DE16941"/>
+        <ns16:target xmlns:ns16="http://raziel.org/" rdf:resource="#sid-3DBB1B98-48EC-46B4-AC36-BA024DE16941"/>
+        <ns17:parent xmlns:ns17="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-F31B4526-3D18-45BE-95D0-53E35EE3B280">
+        <ns18:type xmlns:ns18="http://oryx-editor.org/">ComplexClass</ns18:type>
+        <ns19:bounds xmlns:ns19="http://oryx-editor.org/">789.9999800324445,256.99999105930357,669.9999800324445,199.99999105930357</ns19:bounds>
+        <ns20:color xmlns:ns20="http://oryx-editor.org/">#ffffff</ns20:color>
+        <ns21:classname xmlns:ns21="http://oryx-editor.org/">Employee</ns21:classname>
+        <ns22:attributescomplex xmlns:ns22="http://oryx-editor.org/">{"totalCount":1,"items":[{"multiplicity":"","visibility":"","name":"salary","property":"","defaultvalue":"","type":"decimal(10,2)"}]}</ns22:attributescomplex>
+        <ns23:methods xmlns:ns23="http://oryx-editor.org/"/>
+        <ns24:methodscomplex xmlns:ns24="http://oryx-editor.org/"/>
+        <ns25:description xmlns:ns25="http://oryx-editor.org/"/>
+        <ns26:attributes xmlns:ns26="http://oryx-editor.org/"/>
+        <ns27:abstract xmlns:ns27="http://oryx-editor.org/">false</ns27:abstract>
+        <ns28:keyword xmlns:ns28="http://oryx-editor.org/"/>
+        <ns29:bordercolor xmlns:ns29="http://oryx-editor.org/">#000000</ns29:bordercolor>
+        <ns30:docker xmlns:ns30="http://oryx-editor.org/"> # </ns30:docker>
+        <ns31:outgoing xmlns:ns31="http://raziel.org/" rdf:resource="#sid-3DD68B52-4676-4F80-A8D6-23AC4D82CE2C"/>
+        <ns32:target xmlns:ns32="http://raziel.org/" rdf:resource="#sid-3DD68B52-4676-4F80-A8D6-23AC4D82CE2C"/>
+        <ns33:parent xmlns:ns33="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-9C4C2A2F-42FB-4924-B4C2-CDEC4F58E237">
+        <ns34:type xmlns:ns34="http://oryx-editor.org/">ComplexClass</ns34:type>
+        <ns35:bounds xmlns:ns35="http://oryx-editor.org/">349.999996572733,268.99999403953564,229.99999657273298,199.99999403953566</ns35:bounds>
+        <ns36:color xmlns:ns36="http://oryx-editor.org/">#ffffff</ns36:color>
+        <ns37:classname xmlns:ns37="http://oryx-editor.org/">Customer</ns37:classname>
+        <ns38:attributescomplex xmlns:ns38="http://oryx-editor.org/">{"totalCount":1,"items":[{"multiplicity":"","static":false,"visibility":"","readonly":false,"name":"credit_limit","property":"","defaultvalue":"","type":"decimal(4,2)","derived":false}]}</ns38:attributescomplex>
+        <ns39:methods xmlns:ns39="http://oryx-editor.org/"/>
+        <ns40:methodscomplex xmlns:ns40="http://oryx-editor.org/"/>
+        <ns41:description xmlns:ns41="http://oryx-editor.org/"/>
+        <ns42:attributes xmlns:ns42="http://oryx-editor.org/"/>
+        <ns43:abstract xmlns:ns43="http://oryx-editor.org/">false</ns43:abstract>
+        <ns44:keyword xmlns:ns44="http://oryx-editor.org/"/>
+        <ns45:bordercolor xmlns:ns45="http://oryx-editor.org/">#000000</ns45:bordercolor>
+        <ns46:docker xmlns:ns46="http://oryx-editor.org/"> # </ns46:docker>
+        <ns47:outgoing xmlns:ns47="http://raziel.org/" rdf:resource="#sid-C32D1BB4-4706-42E9-AE1D-30E2FD3579C8"/>
+        <ns48:target xmlns:ns48="http://raziel.org/" rdf:resource="#sid-C32D1BB4-4706-42E9-AE1D-30E2FD3579C8"/>
+        <ns49:parent xmlns:ns49="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2">
+        <ns50:type xmlns:ns50="http://oryx-editor.org/">ComplexClass</ns50:type>
+        <ns51:bounds xmlns:ns51="http://oryx-editor.org/">569.9999748915443,470.99999418854725,449.99997489154435,389.99999418854725</ns51:bounds>
+        <ns52:color xmlns:ns52="http://oryx-editor.org/">#ffffff</ns52:color>
+        <ns53:classname xmlns:ns53="http://oryx-editor.org/">ExternalConsultant</ns53:classname>
+        <ns54:attributescomplex xmlns:ns54="http://oryx-editor.org/">{"totalCount":2,"items":[{"multiplicity":"","static":false,"visibility":"","readonly":false,"name":"hours","property":"","defaultvalue":"","type":"int","derived":false},{"multiplicity":"","static":false,"visibility":"","readonly":false,"name":"origin_company","property":"","defaultvalue":"","type":"varchar(25)","derived":false}]}</ns54:attributescomplex>
+        <ns55:methods xmlns:ns55="http://oryx-editor.org/"/>
+        <ns56:methodscomplex xmlns:ns56="http://oryx-editor.org/"/>
+        <ns57:description xmlns:ns57="http://oryx-editor.org/"/>
+        <ns58:attributes xmlns:ns58="http://oryx-editor.org/"/>
+        <ns59:abstract xmlns:ns59="http://oryx-editor.org/">false</ns59:abstract>
+        <ns60:keyword xmlns:ns60="http://oryx-editor.org/"/>
+        <ns61:bordercolor xmlns:ns61="http://oryx-editor.org/">#000000</ns61:bordercolor>
+        <ns62:docker xmlns:ns62="http://oryx-editor.org/"> # </ns62:docker>
+        <ns63:parent xmlns:ns63="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-18EDA5CD-C695-4060-B3A5-7093A529340D">
+        <ns64:type xmlns:ns64="http://oryx-editor.org/">Generalization</ns64:type>
+        <ns65:bounds xmlns:ns65="http://oryx-editor.org/">465.98016388127445,199.55956237763374,331.8323145225199,77.10686542718878</ns65:bounds>
+        <ns66:hidelabels xmlns:ns66="http://oryx-editor.org/">true</ns66:hidelabels>
+        <ns67:name xmlns:ns67="http://oryx-editor.org/"/>
+        <ns68:keyword xmlns:ns68="http://oryx-editor.org/">none</ns68:keyword>
+        <ns69:bordercolor xmlns:ns69="http://oryx-editor.org/">#000000</ns69:bordercolor>
+        <ns70:docker xmlns:ns70="http://oryx-editor.org/">100 1.2321428571428568 20 53.43750000000001  # </ns70:docker>
+        <ns71:outgoing xmlns:ns71="http://raziel.org/" rdf:resource="#sid-9C4C2A2F-42FB-4924-B4C2-CDEC4F58E237"/>
+        <ns72:target xmlns:ns72="http://raziel.org/" rdf:resource="#sid-9C4C2A2F-42FB-4924-B4C2-CDEC4F58E237"/>
+        <ns73:parent xmlns:ns73="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-3DBB1B98-48EC-46B4-AC36-BA024DE16941">
+        <ns74:type xmlns:ns74="http://oryx-editor.org/">Generalization</ns74:type>
+        <ns75:bounds xmlns:ns75="http://oryx-editor.org/">688.167098879323,199.3475652101035,554.0203627257406,77.10122563934935</ns75:bounds>
+        <ns76:hidelabels xmlns:ns76="http://oryx-editor.org/">true</ns76:hidelabels>
+        <ns77:name xmlns:ns77="http://oryx-editor.org/"/>
+        <ns78:keyword xmlns:ns78="http://oryx-editor.org/">none</ns78:keyword>
+        <ns79:bordercolor xmlns:ns79="http://oryx-editor.org/">#000000</ns79:bordercolor>
+        <ns80:docker xmlns:ns80="http://oryx-editor.org/">20 1.0178571428571428 100 53.43750000000001  # </ns80:docker>
+        <ns81:outgoing xmlns:ns81="http://raziel.org/" rdf:resource="#sid-F31B4526-3D18-45BE-95D0-53E35EE3B280"/>
+        <ns82:target xmlns:ns82="http://raziel.org/" rdf:resource="#sid-F31B4526-3D18-45BE-95D0-53E35EE3B280"/>
+        <ns83:parent xmlns:ns83="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-C32D1BB4-4706-42E9-AE1D-30E2FD3579C8">
+        <ns84:type xmlns:ns84="http://oryx-editor.org/">Generalization</ns84:type>
+        <ns85:bounds xmlns:ns85="http://oryx-editor.org/">468.1649324252934,389.78493666567954,335.11628853083107,269.31989252571714</ns85:bounds>
+        <ns86:hidelabels xmlns:ns86="http://oryx-editor.org/">true</ns86:hidelabels>
+        <ns87:name xmlns:ns87="http://oryx-editor.org/"/>
+        <ns88:keyword xmlns:ns88="http://oryx-editor.org/">none</ns88:keyword>
+        <ns89:bordercolor xmlns:ns89="http://oryx-editor.org/">#000000</ns89:bordercolor>
+        <ns90:docker xmlns:ns90="http://oryx-editor.org/">20 1.4464285714285714 100 64.68749999999997  # </ns90:docker>
+        <ns91:outgoing xmlns:ns91="http://raziel.org/" rdf:resource="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2"/>
+        <ns92:target xmlns:ns92="http://raziel.org/" rdf:resource="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2"/>
+        <ns93:parent xmlns:ns93="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#sid-3DD68B52-4676-4F80-A8D6-23AC4D82CE2C">
+        <ns94:type xmlns:ns94="http://oryx-editor.org/">Generalization</ns94:type>
+        <ns95:bounds xmlns:ns95="http://oryx-editor.org/">686.0065771635163,389.66620343527416,551.8058776801458,257.37409994182826</ns95:bounds>
+        <ns96:hidelabels xmlns:ns96="http://oryx-editor.org/">true</ns96:hidelabels>
+        <ns97:name xmlns:ns97="http://oryx-editor.org/"/>
+        <ns98:keyword xmlns:ns98="http://oryx-editor.org/">none</ns98:keyword>
+        <ns99:bordercolor xmlns:ns99="http://oryx-editor.org/">#000000</ns99:bordercolor>
+        <ns100:docker xmlns:ns100="http://oryx-editor.org/">99.99999999999994 1.4464285714285714 20 53.4375  # </ns100:docker>
+        <ns101:outgoing xmlns:ns101="http://raziel.org/" rdf:resource="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2"/>
+        <ns102:target xmlns:ns102="http://raziel.org/" rdf:resource="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2"/>
+        <ns103:parent xmlns:ns103="http://raziel.org/" rdf:resource="#canvas"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="#canvas">
+        <rdf:type rdf:resource="http://oryx-editor.org/canvas"/>
+        <ns104:type xmlns:ns104="http://oryx-editor.org/">Diagram</ns104:type>
+        <ns105:bounds xmlns:ns105="http://oryx-editor.org/">1485,1050,0,0</ns105:bounds>
+        <ns106:orientation xmlns:ns106="http://oryx-editor.org/">horizontal</ns106:orientation>
+        <ns107:name xmlns:ns107="http://oryx-editor.org/"/>
+        <ns108:description xmlns:ns108="http://oryx-editor.org/"/>
+        <ns109:render xmlns:ns109="http://oryx-editor.org/" rdf:resource="#sid-C2980CCE-BE08-4DCC-91AD-1B1EBFFB6D47"/>
+        <ns110:render xmlns:ns110="http://oryx-editor.org/" rdf:resource="#sid-F31B4526-3D18-45BE-95D0-53E35EE3B280"/>
+        <ns111:render xmlns:ns111="http://oryx-editor.org/" rdf:resource="#sid-9C4C2A2F-42FB-4924-B4C2-CDEC4F58E237"/>
+        <ns112:render xmlns:ns112="http://oryx-editor.org/" rdf:resource="#sid-8563FF34-F502-4B5B-903D-4D1E1BF276D2"/>
+        <ns113:render xmlns:ns113="http://oryx-editor.org/" rdf:resource="#sid-18EDA5CD-C695-4060-B3A5-7093A529340D"/>
+        <ns114:render xmlns:ns114="http://oryx-editor.org/" rdf:resource="#sid-3DBB1B98-48EC-46B4-AC36-BA024DE16941"/>
+        <ns115:render xmlns:ns115="http://oryx-editor.org/" rdf:resource="#sid-C32D1BB4-4706-42E9-AE1D-30E2FD3579C8"/>
+        <ns116:render xmlns:ns116="http://oryx-editor.org/" rdf:resource="#sid-3DD68B52-4676-4F80-A8D6-23AC4D82CE2C"/>
+        <ns117:stencilset xmlns:ns117="http://oryx-editor.org/" rdf:resource="/stencilsets/uml2.2/uml2.2.json?version=26.19.0-20260510220522+9325faa"/>
+    </rdf:Description>
+</rdf:RDF>

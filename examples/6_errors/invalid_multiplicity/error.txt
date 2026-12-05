@@ -1,0 +1,2 @@
+Modeling Error: The relationship between 'CUSTOMER' and 'CONTRACT' has an invalid multiplicity ('x').
+-> Use a number or '*' ('1', '*', '6'), or a range 'min..max' with max of at least 1 ('0..1', '1..*', '2..5').

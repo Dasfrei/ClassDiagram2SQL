@@ -1,0 +1,51 @@
+==============================================================================
+                 ClassDiagram2SQL v1.0 - AUDIT REPORT                 
+==============================================================================
+Project Type   : Master's Degree Final Project
+Institution    : ISCTE University Institute of Lisbon
+Author         : Daniel Freire
+Contact        : dasfe@iscte-iul.pt
+Advisors       : ['António Trigo', 'Bráulio Alturas']
+Original Model : model.xml
+Source Tool    : SAP Signavio (XML)
+Target Engine  : MYSQL
+Generated On   : 2026-12-05 23:39:11 +0000
+------------------------------------------------------------------------------
+Total Tables Generated : 3
+Total Interventions    : 2
+==============================================================================
+
+[1. EXECUTIVE SUMMARY]
+- Tables Created              : 3
+- Total Columns               : 7 (Avg: 2.3 per table)
+- Foreign Keys                : 3
+- Unique Constraints          : 0
+- Recursive Relationships     : 0
+- Primary Keys Source         : 3 Natural vs 0 Artificial (Injected)
+- Inheritance Chains Resolved : 1
+- Junction Tables (N:M)       : 1
+
+
+
+[2. VALIDATION WARNINGS & FALLBACKS]
+[Composite Identity] DEPARTMENT: identity extended to composite primary key (FK_COMPANY_TAX_ID, ABBREVIATION) — composition with COMPANY (own key retained).
+[Weak Entity] SECTOR: composite primary key (FK_DEPARTMENT_ABBREVIATION, FK_DEPARTMENT_FK_COMPANY_TAX_ID, SECTOR_SEQUENCE_NUMBER) — composition with DEPARTMENT (auto-injected sequence).
+
+
+[3. DATA DICTIONARY BLUEPRINT]
+
+TABLE: COMPANY
+  - TAX_ID (INT) [PK]
+
+TABLE: DEPARTMENT
+  - ABBREVIATION (VARCHAR(10)) [PK]
+  - FK_COMPANY_TAX_ID (INT) [PK, FK -> COMPANY]
+
+TABLE: SECTOR
+  - DESCRIPTION (VARCHAR(40))
+  - FK_DEPARTMENT_ABBREVIATION (VARCHAR(10)) [PK, FK -> DEPARTMENT]
+  - FK_DEPARTMENT_FK_COMPANY_TAX_ID (INT) [PK, FK -> DEPARTMENT]
+  - SECTOR_SEQUENCE_NUMBER (INT) [PK]
+
+==============================================================================
+END OF REPORT
