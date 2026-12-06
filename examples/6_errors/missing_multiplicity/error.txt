@@ -1,2 +1,0 @@
-Modeling Error: The relationship between 'CUSTOMER' and 'CONTRACT' has no multiplicity defined.
--> Specify the cardinalities (e.g., '1', '*', '0..1') at both ends.

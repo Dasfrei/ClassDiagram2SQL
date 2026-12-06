@@ -40,18 +40,31 @@ Source: the "Quick Guide & Best Practices" in `templates/index.html`.
 
 ## Examples
 
-Each folder in [`examples/`](examples/) has the model (`model.xml` or `model.xmi`), the generated `output.sql` and `audit_report.txt` (or `error.txt` if the model is rejected), and a short README. `minimal_1N` also has `output_ansi.sql`.
+Each folder in [`examples/`](examples/) has one model file: `model.xml` (SAP Signavio) or `model.xmi` (BOUML). Upload it in the app with the matching tool to see the result. The last column lists the warnings that the audit report shows, or the error when the model is rejected.
 
-| Category | Examples |
-|---|---|
-| Basic associations | [minimal_1N](examples/1_basic_associations/minimal_1N), [one_to_one](examples/1_basic_associations/one_to_one), [many_to_many](examples/1_basic_associations/many_to_many), [unary_association](examples/1_basic_associations/unary_association), [unary_many_to_many](examples/1_basic_associations/unary_many_to_many), [finite_multiplicity](examples/1_basic_associations/finite_multiplicity) |
-| Inheritance | [simple](examples/2_inheritance/simple), [multilevel](examples/2_inheritance/multilevel), [multiple](examples/2_inheritance/multiple), [diamond](examples/2_inheritance/diamond) |
-| Composition | [weak_entity](examples/3_composition/weak_entity), [composite_identity](examples/3_composition/composite_identity), [optional_whole](examples/3_composition/optional_whole) |
-| Association classes | [association_class_NM](examples/4_association_classes/association_class_NM), [association_class_1N](examples/4_association_classes/association_class_1N), [bouml_association_class](examples/4_association_classes/bouml_association_class) |
-| Composite keys | [composite_key](examples/5_composite_keys/composite_key) |
-| Errors (model rejected) | [missing_multiplicity](examples/6_errors/missing_multiplicity), [pk_without_type](examples/6_errors/pk_without_type), [invalid_multiplicity](examples/6_errors/invalid_multiplicity), [bouml_missing_multiplicity](examples/6_errors/bouml_missing_multiplicity) |
-
-`python scripts/run_examples.py` regenerates the results and compares them with the saved files (`--write` overwrites them). The 17 `output.sql` files ran on MariaDB 10.11 without errors; `output_ansi.sql` was not run, since MariaDB 10.11 rejects `generated always as identity`.
+| Example | What it shows | Expected result |
+|---|---|---|
+| [1_basic_associations/minimal_1N](examples/1_basic_associations/minimal_1N) | Customer, Employee and Contract; Contract has `*` towards both, so the foreign keys go on Contract. | `[PK Added]` |
+| [1_basic_associations/one_to_one](examples/1_basic_associations/one_to_one) | Person and Passport, 1:1; the foreign key on Passport is `unique`. | `[PK Added]` |
+| [1_basic_associations/many_to_many](examples/1_basic_associations/many_to_many) | Student and Course with `*` at both ends; junction table `STUDENT_COURSE`. | `[Table Added]` |
+| [1_basic_associations/unary_association](examples/1_basic_associations/unary_association) | Employee associated with itself, roles manager and subordinate; optional foreign key to the same table. | `[Recursive FK]` |
+| [1_basic_associations/unary_many_to_many](examples/1_basic_associations/unary_many_to_many) | Person with itself, `*` at both ends (follower, followed); junction table `PERSON_PERSON`. | `[Recursive FK]`, `[Table Added]` |
+| [1_basic_associations/finite_multiplicity](examples/1_basic_associations/finite_multiplicity) | Project `1` and Task `2..5`; mapped as 1:N, the bounds are not enforced by the database. | `[Bounds Not Enforced]` |
+| [2_inheritance/simple](examples/2_inheritance/simple) | Vehicle and its subclass Car; Car uses the key of Vehicle as primary and foreign key. | `[Clean Audit]` |
+| [2_inheritance/multilevel](examples/2_inheritance/multilevel) | Chain of three levels: Animal, Mammal, Dog. | `[Clean Audit]` |
+| [2_inheritance/multiple](examples/2_inheritance/multiple) | WorkingStudent inherits from Worker and Student, which are unrelated; primary key from Student, second foreign key to Worker. | `[Clean Audit]` |
+| [2_inheritance/diamond](examples/2_inheritance/diamond) | Person is the superclass of Employee and Customer; ExternalConsultant inherits from both (two foreign keys on `ID`). | `[Clean Audit]` |
+| [3_composition/weak_entity](examples/3_composition/weak_entity) | Building composes Floor, which composes Room; `on delete cascade`, key with an injected sequence number. | `[Weak Entity]` (2) |
+| [3_composition/composite_identity](examples/3_composition/composite_identity) | Company composes Department (own key `abbreviation`), which composes Sector. | `[Composite Identity]`, `[Weak Entity]` |
+| [3_composition/optional_whole](examples/3_composition/optional_whole) | Building composes Room with the whole as `0..1`; Room keeps its own key and the foreign key is optional. | `[Optional Whole]`, `[PK Added]` |
+| [4_association_classes/association_class_NM](examples/4_association_classes/association_class_NM) | Doctor and Patient `*..*` with association class Appointment, which becomes the junction table. | `[Clean Audit]` |
+| [4_association_classes/association_class_1N](examples/4_association_classes/association_class_1N) | Doctor and Patient 1:N with association class Appointment; no table, its attribute moves to Patient. | `[Fields Merged]` |
+| [4_association_classes/bouml_association_class](examples/4_association_classes/bouml_association_class) | BOUML model: Student and Course N:M, Course and Degree 1:N, association class AcademicYear. | `[BOUML Merge]`, `[Table Added]`, `[Fields Merged]`, `[PK Added]` (3) |
+| [5_composite_keys/composite_key](examples/5_composite_keys/composite_key) | StudentGroup has a composite primary key (`pk_year`, `pk_abbreviation`) and is linked to Student by N:M. | `[Table Added]` |
+| [6_errors/missing_multiplicity](examples/6_errors/missing_multiplicity) | Minimal 1:N example with one multiplicity removed. | Rejected: no multiplicity defined |
+| [6_errors/pk_without_type](examples/6_errors/pk_without_type) | 1:1 example with the type of `pk_id_card` removed. | Rejected: primary key without data type |
+| [6_errors/invalid_multiplicity](examples/6_errors/invalid_multiplicity) | Minimal 1:N example with a multiplicity changed to `x`. | Rejected: invalid multiplicity |
+| [6_errors/bouml_missing_multiplicity](examples/6_errors/bouml_missing_multiplicity) | BOUML example with one multiplicity removed. | Rejected: no multiplicity defined |
 
 ## Errors and warnings
 
