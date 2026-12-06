@@ -8,8 +8,7 @@ Ferramenta web, em Python/Flask, que converte diagramas de classes UML (SAP Sign
 
 ## Ligações
 
-- Aplicação: https://classdiagram2sql.iscte-iul.pt
-- Dissertação: [ligação para o repositório do Iscte — a preencher]
+- Aplicação: https://classdiagram2sql.vercel.app/
 
 **Como citar:** Freire, D. (2026). *ClassDiagram2SQL — Geração de Código SQL DDL a partir de Diagramas de Classes UML* [Dissertação de mestrado, Iscte – Instituto Universitário de Lisboa].
 
@@ -17,7 +16,7 @@ Ferramenta web, em Python/Flask, que converte diagramas de classes UML (SAP Sign
 
 - **Entrada:** SAP Signavio (`.xml`) ou BOUML (`.xmi`, XMI 2.x, UML 2.1).
 - **Dialetos de saída:** MySQL/MariaDB ou ANSI SQL.
-- **Separadores de resultado:** Schema Preview, SQL Code e relatório de auditoria. Exportação: Copy SQL, Download .sql e Download Zip (SQL + auditoria). `[Inferência]` O conteúdo do ZIP lê-se em `static/js/main.js` na versão de 3 de julho de 2026, não verificada no HEAD.
+- **Separadores de resultado:** Schema Preview, SQL Code e relatório de auditoria. Exportação: Copy SQL, Download .sql e Download Zip (SQL + auditoria).
 - **Limite:** 2 MB por ficheiro (HTTP 413 acima disso).
 - **Sem persistência:** o ficheiro carregado é guardado temporariamente e apagado após o processamento; não há base de dados.
 
@@ -66,7 +65,7 @@ Fluxo: `app.py` (`POST /convert`) → `parser_factory.py` → `parser_signavio.p
 
 ## Executar localmente
 
-Testado com Python 3.13 (`[Inferência]` versão mínima não determinada).
+Testado com Python 3.11, 3.12 e 3.13.
 
 ```
 python -m venv .venv

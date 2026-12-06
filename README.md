@@ -6,8 +6,7 @@
 
 ## Links
 
-- Application: https://classdiagram2sql.iscte-iul.pt
-- Dissertation: [Iscte repository link — to be filled in]
+- Application: https://classdiagram2sql.vercel.app/
 
 **How to cite:** Freire, D. (2026). *ClassDiagram2SQL — Geração de Código SQL DDL a partir de Diagramas de Classes UML* [Master's dissertation, Iscte – Instituto Universitário de Lisboa].
 
@@ -15,7 +14,7 @@
 
 - **Input:** SAP Signavio (`.xml`) or BOUML (`.xmi`, XMI 2.x, UML 2.1).
 - **Output dialects:** MySQL/MariaDB or ANSI SQL.
-- **Result tabs:** Schema Preview, SQL Code and audit report. Exports: Copy SQL, Download .sql and Download Zip (SQL + audit). `[Inference]` The ZIP contents come from `static/js/main.js` as of the 3 July 2026 version, not checked on HEAD.
+- **Result tabs:** Schema Preview, SQL Code and audit report. Exports: Copy SQL, Download .sql and Download Zip (SQL + audit).
 - **Limit:** 2 MB per file (HTTP 413 above that).
 - **No persistence:** the uploaded file is stored temporarily and deleted after processing; there is no database.
 
@@ -64,7 +63,7 @@ Flow: `app.py` (`POST /convert`) → `parser_factory.py` → `parser_signavio.py
 
 ## Running locally
 
-Tested with Python 3.13 (`[Inference]` minimum version not determined).
+Tested with Python 3.11, 3.12 and 3.13.
 
 ```
 python -m venv .venv
