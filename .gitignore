@@ -1,13 +1,13 @@
-# Cache do Python
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
-
-# Pastas de ambiente virtual (se usares)
-venv/
 .venv/
-
-# Ficheiros de log e temporários
+venv/
+.env
+.env.*
+.vercel/
 *.log
 uploads/
+debug_parsed_data.json
+.DS_Store
