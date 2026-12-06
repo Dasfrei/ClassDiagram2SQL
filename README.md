@@ -90,7 +90,3 @@ Open http://127.0.0.1:5000/. `app.py` runs with `debug=True`: for local use only
 ## Author and supervision
 
 Daniel Freire. Supervisors: Doutor António Rui Trigo Ribeiro and Doutor Bráulio Alexandre Barreira Alturas. MSc in Information Systems Management (MGSI), Iscte-IUL, 2026.
-
-## Licence
-
-[to be defined]

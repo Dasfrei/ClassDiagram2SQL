@@ -93,6 +93,3 @@ Abrir http://127.0.0.1:5000/. O `app.py` corre com `debug=True`: só para uso lo
 
 Daniel Freire. Orientadores: Doutor António Rui Trigo Ribeiro e Doutor Bráulio Alexandre Barreira Alturas. Mestrado em Gestão de Sistemas de Informação (MGSI), Iscte-IUL, 2026.
 
-## Licença
-
-[a definir]
